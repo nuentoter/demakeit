@@ -12,9 +12,31 @@ const exportAll = byId('export');
 const modelExtension = /\.(vox|obj|glb|gltf|stl|ply|off|dae|fbx|blend|json)$/i;
 const imageExtension = /\.(png|jpe?g|webp|bmp|tga)$/i;
 const cropFields = [...byId('crop-box').querySelectorAll('input')];
+const themePicker = byId('theme');
+const themeKey = 'demakeit-studio-theme';
+
+function applyTheme(value) {
+  const theme = [...themePicker.options].some((option) => option.value === value) ? value : 'workshop';
+  document.documentElement.dataset.theme = theme;
+  themePicker.value = theme;
+}
+
+try {
+  applyTheme(localStorage.getItem(themeKey));
+} catch {
+  applyTheme('workshop');
+}
+themePicker.addEventListener('change', () => {
+  applyTheme(themePicker.value);
+  try {
+    localStorage.setItem(themeKey, themePicker.value);
+  } catch {
+    // Theme switching still works if browser storage is unavailable.
+  }
+  document.dispatchEvent(new Event('studio-theme-changed'));
+});
 
 let files = [];
-let archive;
 let result;
 let selectedFrame = 0;
 let busy = false;
@@ -38,53 +60,39 @@ function clearPreview() {
 }
 
 async function loadFiles(selection) {
-  if (!selection.length || busy) return;
-  files = Array.from(selection);
-  archive = undefined;
-  let candidates = files.map((file) => file.name);
-  const zips = files.filter((file) => /\.zip$/i.test(file.name));
-  let errorMessage = '';
-  const note = byId('files-note');
-  clearPreview();
-  if (zips.length) {
-    candidates = [];
-    if (files.length !== 1) {
-      errorMessage = 'Drop one ZIP archive at a time.';
-    } else {
-      const data = new FormData();
-      data.set('archive', zips[0]);
-      busy = true;
-      bake.disabled = true;
-      showStatus('Reading ZIP contents…');
-      try {
-        const response = await fetch('/api/archive', {method: 'POST', body: data});
-        const body = await response.json();
-        if (!response.ok) throw new Error(body.error);
-        candidates = body.assets;
-        archive = zips[0];
-      } catch (error) {
-        errorMessage = error.message;
-      } finally {
-        busy = false;
-      }
-    }
+  if (!selection.length || busy || libraryLoading) return;
+  const picked = Array.from(selection);
+  if (picked.some((file) => /^setup_.*\.exe$/i.test(file.name) || /\.bin$/i.test(file.name)) &&
+      picked.every((file) => /\.(exe|bin)$/i.test(file.name))) {
+    await importGog(picked);
+    return;
   }
+  if (picked.length === 1 && (folderPackage.test(picked[0].name) || categoryFor(picked[0].name) === 'Packages')) {
+    await openGame([looseEntry(picked[0])], picked[0].name);
+    return;
+  }
+  files = picked;
+  resetLibraryWorkshop();
+  const candidates = files.map((file) => file.name);
   const supported = candidates.filter((name) => modelExtension.test(name));
   supported.push(...candidates.filter((name) => imageExtension.test(name)));
   asset.replaceChildren(...supported.map((name) => new Option(name, name)));
-  byId('asset-label').textContent = archive ? 'Asset in ZIP' : 'Asset';
+  byId('asset-label').textContent = 'Asset';
   byId('asset-field').hidden = !supported.length;
+  const note = byId('files-note');
   note.hidden = !supported.length;
-  note.textContent = archive ? archive.name : `${files.length} ${files.length === 1 ? 'file' : 'files'} selected`;
+  note.textContent = `${files.length} ${files.length === 1 ? 'file' : 'files'} selected`;
   bake.disabled = !supported.length;
+  clearPreview();
   updateAssetControls();
   resetTools();
-  showStatus(supported.length ? '' : errorMessage || 'Choose a supported mesh, Minecraft model, or image.', !supported.length);
+  updateClearSource();
+  showStatus(supported.length ? '' : 'Choose a supported mesh, Minecraft model, or image.', !supported.length);
 }
 
 function updateAssetControls() {
-  const isImage = imageExtension.test(asset.value);
-  byId('minecraft-note').hidden = Boolean(archive) || !/\.json$/i.test(asset.value);
+  const isImage = imageExtension.test(asset.value) && !assemblyComposition();
+  byId('minecraft-note').hidden = Boolean(workshopLibrary) || !/\.json$/i.test(asset.value);
   byId('png-options').hidden = !isImage;
   byId('direction-field').hidden = isImage;
   const showCrop = isImage && byId('crop').checked;
@@ -98,6 +106,21 @@ function updateAssetControls() {
     }
   }
 }
+
+byId('clear-source').addEventListener('click', () => {
+  if (busy) return;
+  files = [];
+  resetLibraryWorkshop();
+  input.value = '';
+  asset.replaceChildren();
+  byId('asset-field').hidden = true;
+  byId('files-note').hidden = true;
+  bake.disabled = true;
+  clearPreview();
+  updateAssetControls();
+  resetTools();
+  showStatus('Source cleared.');
+});
 
 function setZoom() {
   if (result) byId('canvas').style.setProperty('--sprite-width', `${result.size * Number(byId('zoom').value)}px`);
@@ -144,13 +167,18 @@ function showResult(response) {
   showStatus(`${result.frames.length} ${result.frames.length === 1 ? 'sprite' : 'sprites'} ready`);
 }
 
-function assetData(name) {
+async function assetData(name) {
   const data = new FormData();
   data.set('model', name);
+  if (workshopLibrary) {
+    for (const [path, payload] of await selectLibraryFiles(workshopLibrary, name)) {
+      data.append('asset', payload, path);
+    }
+    return data;
+  }
   const isImage = imageExtension.test(name);
   const isMinecraft = /\.json$/i.test(name);
-  if (archive) data.set('archive', archive);
-  for (const file of archive ? [] : files) {
+  for (const file of files) {
     const companion = isMinecraft ? /\.(json|png)$/i.test(file.name) : !modelExtension.test(file.name);
     if (file.name === name || (!isImage && companion)) data.append('asset', file);
   }
@@ -198,14 +226,21 @@ drop.addEventListener('dragleave', (event) => {
 drop.addEventListener('drop', (event) => {
   event.preventDefault();
   drop.classList.remove('dragging');
-  loadFiles(event.dataTransfer.files);
+  if (busy || libraryLoading) return;
+  const items = [...event.dataTransfer.items].map((item) => item.webkitGetAsEntry?.()).filter(Boolean);
+  if (items.some((entry) => entry.isDirectory)) {
+    const title = items.find((entry) => entry.isDirectory).name;
+    openGame([], title, entriesFromDrop(items, (count) => libraryHeadline(`Reading ${count.toLocaleString()} files…`)));
+  } else {
+    loadFiles(event.dataTransfer.files);
+  }
 });
 byId('sample').addEventListener('click', async () => {
   try {
     const response = await fetch('/sample.obj');
     if (!response.ok) throw new Error('Could not load the sample.');
     await loadFiles([new File([await response.blob()], 'cube.obj')]);
-    if (!busy) form.requestSubmit();
+    if (!busy && asset.value === 'cube.obj') form.requestSubmit();
   } catch (error) {
     showStatus(error.message, true);
   }

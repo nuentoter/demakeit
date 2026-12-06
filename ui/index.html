@@ -7,33 +7,125 @@
   <link rel="stylesheet" href="/studio.css">
   <script src="/studio.js" defer></script>
   <script src="/studio-tools.js" defer></script>
+  <script src="/library-archive.js" defer></script>
+  <script src="/library-index.js" defer></script>
+  <script src="/library.js" defer></script>
+  <script src="/gog.js" defer></script>
+  <script src="/assembly.js" defer></script>
 </head>
 <body>
   <header class="topbar">
     <div class="identity"><span class="mark" aria-hidden="true">D</span><strong>DemakeIt</strong><span class="studio">Studio</span></div>
-    <span class="local"><i></i> Local workspace</span>
+    <div class="topbar-tools">
+      <span class="local"><i></i> Local workspace</span>
+      <label class="theme-picker">Theme
+        <select id="theme">
+          <option value="workshop">Workshop</option>
+          <option value="rad">Rad 80’s</option>
+          <option value="terminal">Terminal</option>
+          <option value="midnight">Midnight</option>
+          <option value="paper">Paper</option>
+        </select>
+      </label>
+    </div>
   </header>
   <main>
     <div class="intro">
       <h1>Sprite workshop</h1>
       <p>Bake 3D models or extract sprites from 2D game atlases.</p>
+      <button class="secondary library-open" id="open-game" type="button">Scan game folder</button>
+      <button class="secondary library-open" id="open-installer" type="button">Open GOG installer</button>
+      <input id="game-folder" type="file" webkitdirectory multiple hidden>
+      <input id="gog-picker" type="file" accept=".exe,.bin,.sh" multiple hidden>
     </div>
+    <section class="panel installer-panel" id="installer-panel" hidden aria-label="Installer import">
+      <div><h2>GOG installer</h2><p id="installer-status" role="status"></p></div>
+      <progress id="installer-progress" hidden aria-label="Installer copy progress"></progress>
+      <button class="secondary" id="installer-replace" type="button" hidden>Replace active installer</button>
+      <button class="secondary" id="installer-close" type="button">Cancel</button>
+    </section>
+    <section class="panel game-library" id="game-library" hidden aria-label="Game library">
+      <div class="library-header">
+        <div><h2>Game library</h2><p id="library-status" role="status"></p></div>
+        <button class="secondary" id="library-export" type="button" disabled>Export inventory</button>
+      </div>
+      <div class="library-filters">
+        <label class="field">Asset type<select id="library-kind"></select></label>
+        <label class="field">Search library<input id="library-search" type="text" placeholder="Filename, path, or clip name"></label>
+        <label class="field">Sort by
+          <select id="library-sort">
+            <option value="name">Name (A–Z)</option>
+            <option value="name-desc">Name (Z–A)</option>
+            <option value="type">Asset type</option>
+            <option value="size">Largest first</option>
+          </select>
+        </label>
+      </div>
+      <div class="library-content">
+        <nav class="library-sidebar" aria-label="Folders">
+          <h3>Folders</h3>
+          <div id="library-tree" class="library-tree"></div>
+        </nav>
+        <div class="library-files">
+          <div class="library-folder-toolbar">
+            <nav id="library-breadcrumbs" class="library-breadcrumbs" aria-label="Current folder"></nav>
+            <button class="secondary" id="library-add-folder" type="button" hidden>Add folder</button>
+          </div>
+          <div id="library-list" class="library-list" aria-label="Files in this view" tabindex="0">
+            <div id="library-list-space" class="library-list-space">
+              <div id="library-list-window" class="library-list-window"></div>
+            </div>
+          </div>
+          <p id="library-count" class="library-count" aria-live="polite"></p>
+        </div>
+        <section class="library-detail" aria-label="Selected asset">
+          <h3 id="library-name">Select an asset</h3>
+          <p id="library-description"></p>
+          <dl id="library-metadata"></dl>
+          <button class="primary" id="library-use" type="button" disabled>Add to workshop <span aria-hidden="true">→</span></button>
+          <button class="secondary library-download" id="library-download" type="button" hidden>Download asset</button>
+        </section>
+      </div>
+    </section>
     <div class="workspace">
       <form class="panel controls" id="bake-form">
         <div class="section">
-          <div class="section-heading"><h2>Source asset</h2><button type="button" class="quiet" id="sample">Try sample</button></div>
+          <div class="section-heading"><h2>Source asset</h2><div class="source-heading-actions">
+            <button type="button" class="quiet" id="clear-source" disabled>Clear</button>
+            <button type="button" class="quiet" id="sample">Try sample</button>
+          </div></div>
           <input id="files" type="file" multiple hidden>
           <button type="button" id="drop" class="drop">
             <span class="upload-icon" aria-hidden="true">↑</span>
-            <strong>Drop game assets here</strong>
+            <strong>Drop files, archives, or a game folder</strong>
             <span>or click to browse</span>
           </button>
           <p class="hint">ZIP, OBJ, glTF, GLB, STL, PLY, OFF, DAE, FBX, BLEND, VOX, Minecraft Java JSON, PNG, JPG, WebP, BMP, TGA · 32 MB per bake</p>
           <label class="field" id="asset-field" hidden><span id="asset-label">Asset</span><select id="asset"></select></label>
           <p class="hint" id="files-note" hidden></p>
+          <div id="scene-assets" hidden>
+            <fieldset><legend>Models</legend><div class="scene-checklist" id="scene-models"></div></fieldset>
+            <fieldset><legend>Textures</legend><div class="scene-checklist" id="scene-textures"></div></fieldset>
+            <div id="scene-placement" hidden>
+              <label class="field">Move model<select id="scene-target"></select></label>
+              <div class="scene-offsets">
+                <label class="field">X offset<input id="scene-x" type="number" min="-100000" max="100000" step="any" value="0"></label>
+                <label class="field">Y offset<input id="scene-y" type="number" min="-100000" max="100000" step="any" value="0"></label>
+                <label class="field">Z offset<input id="scene-z" type="number" min="-100000" max="100000" step="any" value="0"></label>
+              </div>
+              <label class="field">Material texture<select id="scene-texture"></select></label>
+              <p class="hint">Unassigned textures appear as flat layers in the scene.</p>
+              <div class="source-actions">
+                <button type="button" class="secondary" id="scene-reset-offset">Reset offset</button>
+                <button type="button" class="quiet" id="scene-apply-offset" hidden>Use file offset</button>
+              </div>
+            </div>
+            <details id="scene-analysis" hidden><summary>Folder assembly report</summary><pre id="scene-analysis-text"></pre></details>
+          </div>
           <div class="source-actions" id="source-actions" hidden>
             <button type="button" class="secondary" id="inspect">Inspect asset</button>
             <button type="button" class="secondary" id="batch-picker">Choose batch</button>
+            <button type="button" class="secondary" id="scene-batch" hidden>Bake separately</button>
           </div>
           <div id="batch-options" hidden>
             <label class="field">Batch assets<select id="batch-assets" multiple size="5"></select></label>
@@ -141,7 +233,7 @@
           <div class="section-heading"><h2 id="source-title">Source preview</h2><button class="quiet" id="close-inspection" type="button">Close</button></div>
           <canvas id="source-canvas" width="720" height="440" aria-label="Source preview"></canvas>
           <div class="source-actions" id="source-camera" hidden>
-            <p class="hint">Drag to orbit.</p><button class="secondary" type="button" id="use-camera">Use this angle</button>
+            <p class="hint" id="source-camera-help">Drag to orbit.</p><button class="secondary" type="button" id="use-camera">Use this angle</button>
           </div>
           <div class="source-actions" id="atlas-actions" hidden>
             <p class="hint">Click a cell or drag a rectangle.</p>

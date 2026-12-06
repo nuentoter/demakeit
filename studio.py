@@ -8,6 +8,8 @@ from io import BytesIO
 import json
 import math
 from pathlib import Path, PurePosixPath
+import re
+import struct
 from threading import Event, Lock
 from urllib.error import URLError
 from urllib.request import urlopen
@@ -16,6 +18,8 @@ from zipfile import BadZipFile, ZipFile
 
 from PIL import Image, ImageOps
 
+from driver_assets import DriverAsset, export_model
+from gog_import import CHUNK, InstallerBusy, InstallerStore
 from raster import render
 from studio_features import (
     aseprite_manifest, bounds, frame_mesh, godot_sprite_frames, light_mesh, orient,
@@ -106,25 +110,99 @@ def encoded(data):
     return base64.b64encode(data).decode('ascii')
 
 
-def inspect_asset(name, files):
+def compose_scene(files, options, check=None):
+    parts = options['composition']
+    if not isinstance(parts, list) or not 1 <= len(parts) <= 64:
+        raise ValueError('Choose between 1 and 64 scene assets.')
+    if 'clip' in options:
+        raise ValueError('Choose a single model to bake a motion clip. Assembled scenes are static.')
+    names, nodes, resolved, missing = set(), [], set(), set()
+    uv = [(0, 1), (1, 1), (1, 0), (0, 0)]
+
+    def texture(name):
+        suffix = PurePosixPath(name).suffix.lower()
+        if suffix not in IMAGE_FORMATS or name not in files:
+            raise ValueError('A selected scene texture is missing.')
+        with image_source(files[name], suffix) as image:
+            return image.convert('RGBA')
+
+    textures = {}
+    for part in parts:
+        if check:
+            check()
+        if not isinstance(part, dict) or not isinstance(part.get('path'), str):
+            raise ValueError('Invalid scene asset.')
+        name = part['path']
+        suffix = PurePosixPath(name).suffix.lower()
+        offset = part.get('offset', [0, 0, 0])
+        if (name in names or name not in files or suffix not in FORMATS or not isinstance(offset, list)
+                or len(offset) != 3 or any(not isinstance(value, (int, float)) or
+                                           not -100_000 <= value <= 100_000 for value in offset)):
+            raise ValueError('Invalid scene asset or position.')
+        names.add(name)
+        override = part.get('texture')
+        if override is not None and not isinstance(override, str):
+            raise ValueError('Invalid texture assignment.')
+        if suffix in IMAGE_FORMATS:
+            image = texture(name)
+            half_height = image.height / image.width / 2
+            points = [(-.5, half_height, 0), (.5, half_height, 0), (.5, -half_height, 0), (-.5, -half_height, 0)]
+            geometry = [([points[i] for i in tri], [uv[i] for i in tri], (255, 255, 255, 255), image)
+                        for tri in [(0, 1, 2), (0, 2, 3)]]
+        else:
+            poses, _, used, absent = load_model(name, files, check=check)
+            resolved.update(used)
+            missing.update(absent)
+            geometry = orient([triangle for _, mesh in poses[0] for triangle in mesh], options.get('axis', 'y'))
+            if override:
+                if override not in textures:
+                    textures[override] = texture(override)
+                image = textures[override]
+                if not any(coords is not None for _, coords, _, _ in geometry):
+                    missing.add(f'{name}: texture override requires UV coordinates')
+                geometry = [(points, coords, (255, 255, 255, 255), image) if coords is not None
+                            else (points, coords, color, source)
+                            for points, coords, color, source in geometry]
+        moved = [([tuple(value + delta for value, delta in zip(point, offset)) for point in points],
+                  coords, color, image) for points, coords, color, image in geometry]
+        if moved:
+            nodes.append((name, moved))
+    if sum(len(mesh) for _, mesh in nodes) > 500_000:
+        raise ValueError('This scene exceeds the 500,000 triangle budget.')
+    return nodes, sorted(resolved), sorted(missing)
+
+
+def inspect_asset(name, files, options=None):
+    options = options or {}
     suffix = PurePosixPath(name).suffix.lower()
-    if suffix in IMAGE_FORMATS:
+    composed = 'composition' in options
+    if not composed and suffix in IMAGE_FORMATS:
         size, image = preview_image(files[name], suffix)
         return {'source': name, 'image_size': size, 'image': encoded(png_bytes(image)),
                 'files': sorted(files)}
     materials = {}
-    poses, clips, used, missing = load_model(name, files, materials=materials)
+    if composed:
+        nodes, used, missing = compose_scene(files, options)
+        poses, clips = [nodes], []
+    else:
+        poses, clips, used, missing = load_model(name, files, materials=materials)
     mesh = [triangle for _, node in poses[0] for triangle in node]
     low, high = bounds([mesh])
     step = max(1, math.ceil(len(mesh) / 1800))
     textured = sum(texture is not None for _, _, _, texture in mesh)
-    return {
+    report = {
         'source': name, 'triangles': len(mesh), 'nodes': len(poses[0]),
         'textured_triangles': textured, 'flat_triangles': len(mesh) - textured,
         'clips': clips, 'resolved': used, 'missing': missing, 'files': sorted(files),
         'materials': materials,
         'bounds': [low, high], 'preview': [triangle[0] for triangle in mesh[::step]],
     }
+    if composed:
+        report['preview_parts'] = [
+            {'path': path, 'triangles': [triangle[0] for triangle in geometry[::max(1, math.ceil(len(geometry) / 300))]]}
+            for path, geometry in poses[0]
+        ]
+    return report
 
 
 def validate_options(options):
@@ -155,9 +233,10 @@ def bake_asset(name, files, style, size, directions, box=None, options=None, che
     options = options or {}
     validate_options(options)
     suffix = PurePosixPath(name).suffix.lower()
-    if suffix not in FORMATS or name not in files:
+    composed = 'composition' in options
+    if not composed and (suffix not in FORMATS or name not in files):
         raise ValueError('Choose a supported mesh, Minecraft model, or image.')
-    is_image = suffix in IMAGE_FORMATS
+    is_image = not composed and suffix in IMAGE_FORMATS
     styles = {'original', 'mono'} if is_image else STYLES
     if style not in styles or size not in (32, 64, 128, 256) or directions not in (1, 4, 8):
         raise ValueError('Invalid sprite settings.')
@@ -176,6 +255,12 @@ def bake_asset(name, files, style, size, directions, box=None, options=None, che
         sprites = [import_image(files[name], suffix, size, cell) for cell in boxes]
         poses, clips, used, missing = [], [], [], []
         meshes = []
+    elif composed:
+        nodes, used, missing = compose_scene(files, options, check)
+        poses, clips = [nodes], []
+        meshes = [light_mesh([triangle for _, mesh in nodes for triangle in mesh], options.get('light', 0))]
+        if not meshes[0]:
+            raise ValueError('The selected scene has no renderable triangles.')
     else:
         fps = options.get('fps', 8)
         poses, clips, used, missing = load_model(name, files, options.get('clip'), fps,
@@ -212,6 +297,8 @@ def bake_asset(name, files, style, size, directions, box=None, options=None, che
         'report': {'resolved': used, 'missing': missing},
         'sheet': {'file': 'sheet.png', 'width': sheet.width, 'height': sheet.height},
     }
+    if composed:
+        manifest['composition'] = options['composition']
     archive = BytesIO()
     frames = []
     original = None
@@ -257,7 +344,8 @@ def bake_asset(name, files, style, size, directions, box=None, options=None, che
             for index, (node, geometry) in enumerate(poses[0]):
                 if not geometry:
                     continue
-                geometry = light_mesh(orient(geometry, options.get('axis', 'y')), options.get('light', 0))
+                geometry = light_mesh(orient(geometry, 'y' if composed else options.get('axis', 'y')),
+                                      options.get('light', 0))
                 low, high = bounds([geometry])
                 center = [(a+b)/2 for a, b in zip(low, high)]
                 filename = f'objects/object_{index:03}.png'
@@ -285,6 +373,10 @@ class StudioHandler(BaseHTTPRequestHandler):
         self.respond(status, json.dumps(data).encode(), 'application/json')
 
     def do_GET(self):
+        file_request = re.fullmatch(r'/api/gog/file/([a-f0-9]{32})/(\d{1,6})', self.path)
+        if file_request:
+            self.installer_file(file_request[1], int(file_request[2]))
+            return
         if self.path == '/api/health':
             self.json_response(200, {'app': 'DemakeIt Studio'})
             return
@@ -293,6 +385,11 @@ class StudioHandler(BaseHTTPRequestHandler):
             '/studio.css': ('ui/studio.css', 'text/css; charset=utf-8'),
             '/studio.js': ('ui/studio.js', 'text/javascript; charset=utf-8'),
             '/studio-tools.js': ('ui/studio-tools.js', 'text/javascript; charset=utf-8'),
+            '/library-archive.js': ('ui/library-archive.js', 'text/javascript; charset=utf-8'),
+            '/library-index.js': ('ui/library-index.js', 'text/javascript; charset=utf-8'),
+            '/library.js': ('ui/library.js', 'text/javascript; charset=utf-8'),
+            '/gog.js': ('ui/gog.js', 'text/javascript; charset=utf-8'),
+            '/assembly.js': ('ui/assembly.js', 'text/javascript; charset=utf-8'),
             '/sample.obj': ('examples/cube.obj', 'text/plain; charset=utf-8'),
         }
         if self.path not in routes:
@@ -302,7 +399,7 @@ class StudioHandler(BaseHTTPRequestHandler):
         self.respond(200, (ROOT / filename).read_bytes(), content_type)
 
     def do_POST(self):
-        if self.path not in {'/api/bake', '/api/archive', '/api/inspect', '/api/cancel'}:
+        if self.path not in {'/api/bake', '/api/archive', '/api/inspect', '/api/cancel'} and not self.path.startswith('/api/gog/'):
             self.send_error(404)
             return
         origin = self.headers.get('Origin')
@@ -310,6 +407,9 @@ class StudioHandler(BaseHTTPRequestHandler):
                    f'http://localhost:{self.server.server_port}'}
         if origin and origin not in allowed:
             self.json_response(403, {'error': 'Open Studio from its local address.'})
+            return
+        if self.path.startswith('/api/gog/'):
+            self.installer_action()
             return
         if self.path == '/api/cancel':
             with JOBS_LOCK:
@@ -370,15 +470,16 @@ class StudioHandler(BaseHTTPRequestHandler):
             model = fields.get('model', '')
             if archive is not None:
                 files = archive_assets(archive, model)
+            options = json.loads(fields.get('options', '{}'))
             if self.path == '/api/inspect':
-                if model not in files:
+                validate_options(options)
+                if model not in files and 'composition' not in options:
                     raise ValueError('Select an asset to inspect.')
                 with BAKE_LOCK:
-                    report = inspect_asset(model, files)
+                    report = inspect_asset(model, files, options)
                 self.json_response(200, report)
                 return
             box = tuple(map(int, fields['box'].split(','))) if 'box' in fields else None
-            options = json.loads(fields.get('options', '{}'))
             with BAKE_LOCK:
                 check()
                 result = bake_asset(model, files, fields.get('style', ''),
@@ -404,11 +505,114 @@ class StudioHandler(BaseHTTPRequestHandler):
                     JOBS.pop(job_id, None)
         self.json_response(200, result)
 
+    def installer_action(self):
+        store = self.server.installers
+        try:
+            if self.path == '/api/gog/start':
+                length = int(self.headers.get('Content-Length', '0'))
+                if not 0 < length <= 65536 or self.headers.get_content_type() != 'application/json':
+                    raise ValueError('Expected a small JSON installer manifest.')
+                manifest = json.loads(self.rfile.read(length))
+                replace = None
+                if isinstance(manifest, dict):
+                    replace = manifest.get('replace')
+                    manifest = manifest.get('files')
+                    if replace is not None and (not isinstance(replace, str) or
+                                                not re.fullmatch(r'[a-f0-9]{32}', replace)):
+                        raise ValueError('Invalid installer session.')
+                result = store.start(manifest, replace)
+            else:
+                request = re.fullmatch(r'/api/gog/(part|extract|close)/([a-f0-9]{32})(?:/(\d{1,3}))?', self.path)
+                if not request or (request[1] == 'part') != (request[3] is not None):
+                    self.send_error(404)
+                    return
+                operation, token, index = request.groups()
+                if operation == 'close':
+                    store.close(token)
+                    result = {'closed': True}
+                else:
+                    with store.access(token) as session:
+                        try:
+                            if operation == 'part':
+                                if self.headers.get_content_type() != 'application/octet-stream':
+                                    raise ValueError('Expected an installer part upload.')
+                                self.connection.settimeout(30)
+                                session.upload(int(index), int(self.headers.get('Content-Length', '0')), self.rfile)
+                                result = {'uploaded': True}
+                            else:
+                                result = {'files': session.extract()}
+                        except (OSError, ValueError):
+                            session.cancel.set()
+                            raise
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except InstallerBusy as error:
+            self.json_response(409, {'error': str(error), 'active': error.active})
+            return
+        except (ValueError, OSError, struct.error, NotImplementedError) as error:
+            self.json_response(400, {'error': str(error)})
+            return
+        try:
+            self.json_response(200, result)
+        except (BrokenPipeError, ConnectionResetError):
+            if self.path == '/api/gog/start' and not result.get('reused'):
+                store.close(result['id'])
+
+    def installer_file(self, token, index):
+        try:
+            with self.server.installers.access(token) as session:
+                if session.phase != 'ready' or not 0 <= index < len(session.inventory):
+                    self.send_error(404)
+                    return
+                entry = session.inventory[index]
+                if isinstance(entry, DriverAsset):
+                    with BAKE_LOCK:
+                        if entry.sidecar:
+                            payload = entry.sidecar_bytes()
+                        elif entry.texture:
+                            payload = entry.image_bytes()
+                        else:
+                            payload = export_model(entry, session.driver_packages[entry.package.path])
+                    self.respond(200, payload, entry.content_type)
+                    return
+                path, size = entry
+                first, last = 0, size - 1
+                header = self.headers.get('Range')
+                if header:
+                    match = re.fullmatch(r'bytes=(\d{1,18})-(\d{1,18})', header)
+                    if not match or not 0 <= int(match[1]) <= int(match[2]) < size:
+                        self.send_error(416)
+                        return
+                    first, last = map(int, match.groups())
+                with path.open('rb') as stream:
+                    stream.seek(first)
+                    self.send_response(206 if header else 200)
+                    self.send_header('Content-Type', 'application/octet-stream')
+                    self.send_header('X-Content-Type-Options', 'nosniff')
+                    self.send_header('Accept-Ranges', 'bytes')
+                    self.send_header('Cache-Control', 'no-store')
+                    self.send_header('Content-Length', str(last - first + 1))
+                    if header:
+                        self.send_header('Content-Range', f'bytes {first}-{last}/{size}')
+                    self.end_headers()
+                    remaining = last - first + 1
+                    while remaining and not session.cancel.is_set():
+                        data = stream.read(min(CHUNK, remaining))
+                        if not data:
+                            break
+                        self.wfile.write(data)
+                        remaining -= len(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except (ValueError, OSError, struct.error, NotImplementedError) as error:
+            self.json_response(400, {'error': str(error)})
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--open', action='store_true', help='Open Studio in the default browser')
+    parser.add_argument('--installer-cache', type=Path, help='Disk location for temporary installer imports')
     args = parser.parse_args()
     try:
         server = ThreadingHTTPServer(('127.0.0.1', args.port), StudioHandler)
@@ -425,6 +629,7 @@ def main():
                 return
         parser.error(f'Could not listen on port {args.port}. Try --port with an unused port.')
     with server:
+        server.installers = InstallerStore(args.installer_cache)
         url = f'http://127.0.0.1:{server.server_port}'
         print(f'DemakeIt Studio: http://127.0.0.1:{server.server_port}', flush=True)
         if args.open:
@@ -433,6 +638,8 @@ def main():
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            server.installers.close_all()
 
 
 if __name__ == '__main__':

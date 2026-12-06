@@ -8,6 +8,7 @@ const presetFields = ['size', 'directions', 'up-axis', 'anchor', 'anchor-x', 'an
 let inspection;
 let atlasImage;
 let atlasLayout;
+let sceneProjection;
 let camera = {yaw: 45, pitch: 35.264};
 let drag;
 let batch = [];
@@ -26,10 +27,12 @@ function resetTools() {
   clearInspection();
   batch = [];
   byId('source-actions').hidden = !asset.options.length;
+  byId('batch-picker').hidden = Boolean(workshopLibrary);
+  byId('scene-batch').hidden = !workshopLibrary;
   byId('batch-options').hidden = true;
-  byId('batch-assets').replaceChildren(
-    ...[...asset.options].map((option) => new Option(option.text, option.value))
-  );
+  const options = document.createDocumentFragment();
+  for (const option of asset.options) options.append(new Option(option.text, option.value));
+  byId('batch-assets').replaceChildren(options);
   byId('batch-results-field').hidden = true;
   byId('batch-export').hidden = true;
 }
@@ -68,9 +71,12 @@ async function readResponse(response) {
   return body;
 }
 
-async function runBake() {
+async function runBake(separate = false) {
+  const composition = separate ? null : assemblyComposition();
   const picked = [...byId('batch-assets').selectedOptions].map((option) => option.value);
-  const names = !byId('batch-options').hidden && picked.length ? picked : [asset.value];
+  const names = separate ? [...sceneChecks] : composition ? ['sprite-scene.glb']
+    : !byId('batch-options').hidden && picked.length ? picked : [asset.value];
+  if (!names.length) return;
   if (names.length > 24) {
     showStatus('Select up to 24 assets for one batch.', true);
     return;
@@ -90,19 +96,25 @@ async function runBake() {
   try {
     for (const [index, name] of names.entries()) {
       if (cancelRequested) break;
-      const data = assetData(name);
-      const image = imageExtension.test(name);
-      const options = getSettings(name);
-      data.set('style', formatStyle(name));
-      data.set('size', byId('size').value);
-      data.set('directions', image ? '1' : byId('directions').value);
-      data.set('options', JSON.stringify(options));
-      if (image && !options.grid && byId('crop').checked && name === asset.value) {
-        data.set('box', cropFields.map((field) => field.value).join(','));
-      }
-      currentJob = crypto.randomUUID();
-      showStatus(names.length === 1 ? 'Baking sprites…' : `Baking ${index + 1} of ${names.length}: ${name}`);
+      showStatus(names.length === 1 ? 'Preparing asset…' : `Preparing ${index + 1} of ${names.length}: ${name}`);
       try {
+        const data = composition ? await assemblyData(composition) : await assetData(name);
+        if (cancelRequested) break;
+        const image = imageExtension.test(name);
+        const options = getSettings(name);
+        if (composition) {
+          options.composition = composition;
+          delete options.clip;
+        }
+        data.set('style', formatStyle(name));
+        data.set('size', byId('size').value);
+        data.set('directions', image ? '1' : byId('directions').value);
+        data.set('options', JSON.stringify(options));
+        if (image && !options.grid && byId('crop').checked && name === asset.value) {
+          data.set('box', cropFields.map((field) => field.value).join(','));
+        }
+        currentJob = crypto.randomUUID();
+        showStatus(names.length === 1 ? 'Baking sprites…' : `Baking ${index + 1} of ${names.length}: ${name}`);
         const response = await fetch('/api/bake', {
           method: 'POST', body: data, headers: {'X-Studio-Job': currentJob},
         });
@@ -146,6 +158,9 @@ byId('cancel').addEventListener('click', async () => {
 
 byId('batch-picker').addEventListener('click', () => {
   byId('batch-options').hidden = !byId('batch-options').hidden;
+});
+byId('scene-batch').addEventListener('click', () => {
+  if (!busy && form.reportValidity()) runBake(true);
 });
 byId('select-batch').addEventListener('click', () => {
   for (const option of byId('batch-assets').options) option.selected = modelExtension.test(option.value);
@@ -285,18 +300,23 @@ function reportText(data) {
 async function inspectSelected() {
   if (busy || !asset.value) return;
   const name = asset.value;
+  const composition = assemblyComposition();
+  const revision = assemblyRevision;
+  const options = composition ? {composition, axis: byId('up-axis').value} : null;
   const button = byId('inspect');
   button.disabled = true;
   showStatus('Inspecting asset…');
   try {
-    const data = await readResponse(await fetch('/api/inspect', {
-      method: 'POST', body: assetData(name),
-    }));
-    if (name !== asset.value) return;
+    const upload = composition ? await assemblyData(composition) : await assetData(name);
+    if (options) upload.set('options', JSON.stringify(options));
+    const data = await readResponse(await fetch('/api/inspect', {method:'POST', body:upload}));
+    if (name !== asset.value || revision !== assemblyRevision) return;
+    if (composition) data.sceneOffsets = new Map(composition.map((part) => [part.path, part.offset]));
     inspection = data;
     byId('inspection').hidden = false;
-    byId('source-title').textContent = data.image_size ? 'Atlas preview' : '3D source preview';
+    byId('source-title').textContent = data.image_size ? 'Atlas preview' : composition ? 'Sprite scene preview' : '3D source preview';
     byId('source-camera').hidden = Boolean(data.image_size);
+    byId('source-camera-help').textContent = composition ? 'Drag to orbit. Shift-drag to move the selected model.' : 'Drag to orbit.';
     byId('atlas-actions').hidden = !data.image_size;
     byId('import-report').textContent = reportText(data);
     sourceCanvas.classList.toggle('atlas', Boolean(data.image_size));
@@ -316,7 +336,7 @@ async function inspectSelected() {
   } catch (error) {
     showStatus(error.message, true);
   } finally {
-    button.disabled = false;
+    button.disabled = !asset.value;
   }
 }
 byId('inspect').addEventListener('click', inspectSelected);
@@ -332,6 +352,8 @@ function orientPoint([x, y, z]) {
 function drawSource() {
   if (!inspection) return;
   const {width, height} = sourceCanvas;
+  sceneProjection = undefined;
+  const theme = getComputedStyle(document.documentElement);
   context.clearRect(0, 0, width, height);
   if (inspection.image_size) {
     if (!atlasImage?.complete || !atlasImage.naturalWidth) return;
@@ -344,7 +366,7 @@ function drawSource() {
     context.drawImage(atlasImage, left, top, w * ratio, h * ratio);
     const box = cropFields.map((field) => Number(field.value));
     if (byId('crop').checked || byId('grid').checked) {
-      context.strokeStyle = '#d8ec83';
+      context.strokeStyle = theme.getPropertyValue('--accent').trim();
       if (byId('grid').checked && box[2] > 0 && box[3] > 0 &&
           Math.floor(w / box[2]) * Math.floor(h / box[3]) <= 64) {
         for (let y = 0; y + box[3] <= h; y += box[3]) {
@@ -365,7 +387,7 @@ function drawSource() {
     ? Number(byId('scale').value) * height / Number(byId('size').value)
     : Math.min(width, height) * .43 / radius;
   if (byId('anchor').value === 'ground') {
-    const axis = 'xyz'.indexOf(byId('up-axis').value);
+    const axis = inspection.preview_parts ? 1 : 'xyz'.indexOf(byId('up-axis').value);
     mid[axis] = lo[axis];
   }
   const yaw = camera.yaw * Math.PI / 180, pitch = camera.pitch * Math.PI / 180;
@@ -374,21 +396,28 @@ function drawSource() {
   const anchorX = byId('anchor-x').value === '' ? .5 : Number(byId('anchor-x').value) / spriteSize;
   const anchorY = byId('anchor-y').value === '' ? (byId('anchor').value === 'ground' ? .8 : .5)
     : Number(byId('anchor-y').value) / spriteSize;
-  context.strokeStyle = '#b9d67f88';
-  context.lineWidth = .75;
-  context.beginPath();
-  for (const triangle of inspection.preview) {
-    for (const [i, point] of triangle.entries()) {
-      const [x, y, z] = orientPoint(point.map((value, axis) => value - mid[axis]));
-      const horizontal = width * anchorX + (c*x - s*z) * scale;
-      const vertical = height * anchorY -
-        (y*ce - (s*x + c*z)*se) * scale;
-      if (i === 0) context.moveTo(horizontal, vertical);
-      else context.lineTo(horizontal, vertical);
+  const parts = inspection.preview_parts || [{triangles: inspection.preview}];
+  if (inspection.preview_parts) sceneProjection = {c, s, ce, se, scale};
+  for (const part of parts) {
+    const previous = inspection.sceneOffsets?.get(part.path) || [0, 0, 0];
+    const offset = scenePositions.get(part.path) || previous;
+    const selected = part.path && part.path === sceneTarget.value;
+    context.strokeStyle = theme.getPropertyValue(selected ? '--accent' : '--wire').trim();
+    context.lineWidth = selected ? 1.6 : .75;
+    context.beginPath();
+    for (const triangle of part.triangles) {
+      for (const [i, point] of triangle.entries()) {
+        const relative = point.map((value, axis) => value - mid[axis] + offset[axis] - previous[axis]);
+        const [x, y, z] = part.path ? relative : orientPoint(relative);
+        const horizontal = width * anchorX + (c*x - s*z) * scale;
+        const vertical = height * anchorY - (y*ce - (s*x + c*z)*se) * scale;
+        if (i === 0) context.moveTo(horizontal, vertical);
+        else context.lineTo(horizontal, vertical);
+      }
+      context.closePath();
     }
-    context.closePath();
+    context.stroke();
   }
-  context.stroke();
 }
 
 function atlasPoint(event) {
@@ -399,14 +428,29 @@ function atlasPoint(event) {
   return [Math.min(w, Math.max(0, Math.round(x))), Math.min(h, Math.max(0, Math.round(y)))];
 }
 
+document.addEventListener('studio-theme-changed', drawSource);
 sourceCanvas.addEventListener('pointerdown', (event) => {
   if (!inspection || (inspection.image_size && !atlasLayout)) return;
   sourceCanvas.setPointerCapture(event.pointerId);
   drag = {x: event.clientX, y: event.clientY, yaw: camera.yaw, pitch: camera.pitch,
     point: inspection.image_size ? atlasPoint(event) : null};
+  if (!busy && event.shiftKey && sceneProjection && sceneTarget.value) {
+    drag.move = {path: sceneTarget.value, offset: scenePositions.get(sceneTarget.value) || [0, 0, 0],
+      projection: sceneProjection, rect: sourceCanvas.getBoundingClientRect()};
+  }
 });
 sourceCanvas.addEventListener('pointermove', (event) => {
   if (!drag || drag.point) return;
+  if (drag.move) {
+    if (busy || sceneTarget.value !== drag.move.path) return;
+    const {offset, projection: {c, s, ce, se, scale}, rect} = drag.move;
+    const x = (event.clientX - drag.x) * sourceCanvas.width / rect.width / scale;
+    const y = (event.clientY - drag.y) * sourceCanvas.height / rect.height / scale;
+    updateSceneOffset([offset[0] + c*x + s*se*y, offset[1] - ce*y, offset[2] - s*x + c*se*y]
+      .map((value) => Math.max(-100000, Math.min(100000, Number(value.toFixed(4))))));
+    updatePlacement();
+    return;
+  }
   camera.yaw = ((drag.yaw + (event.clientX - drag.x) * .75) % 360 + 360) % 360;
   camera.pitch = Math.max(0, Math.min(90, drag.pitch - (event.clientY - drag.y) * .6));
   drawSource();

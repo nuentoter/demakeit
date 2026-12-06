@@ -24,7 +24,8 @@ def main(executable):
                 time.sleep(.1)
         else:
             raise RuntimeError('Studio did not start.')
-        for resource in ('studio.js', 'studio-tools.js', 'studio.css'):
+        for resource in ('studio.js', 'studio-tools.js', 'studio.css',
+                         'library-archive.js', 'library-index.js', 'library.js', 'gog.js', 'assembly.js'):
             with urlopen(f'{base}/{resource}', timeout=5) as response:
                 assert len(response.read()) > 100
         with urlopen(base + '/sample.obj', timeout=5) as response:

@@ -51,6 +51,23 @@ def animated_model(skinned):
 
 
 class StudioPipelineTests(unittest.TestCase):
+    def test_composed_scene_keeps_model_offsets_and_checked_textures(self):
+        geometry = trimesh.creation.box().export(file_type='glb')
+        texture = BytesIO()
+        Image.new('RGBA', (16, 16), '#ae2040').save(texture, format='PNG')
+        files = {'a.glb': geometry, 'b.glb': geometry, 'texture.png': texture.getvalue()}
+        parts = [{'path': 'a.glb', 'offset': [0, 0, 0]},
+                 {'path': 'b.glb', 'offset': [3, 2, 1]},
+                 {'path': 'texture.png', 'offset': [0, 0, 2]}]
+        options = {'composition': parts}
+        report = inspect_asset('sprite-scene.glb', files, options)
+        self.assertEqual(report['triangles'], 26)
+        self.assertEqual(report['textured_triangles'], 2)
+        self.assertEqual(report['bounds'][1], [3.5, 2.5, 2])
+        result = bake_asset('sprite-scene.glb', files, 'isometric', 32, 4, options=options)
+        self.assertEqual(len(result['frames']), 4)
+        self.assertEqual(result['composition'], parts)
+
     def test_glb_and_gltf_sample_rigid_and_skinned_motion_with_fixed_anchor(self):
         for skinned in (False, True):
             source = animated_model(skinned)

@@ -17,6 +17,9 @@ Select a direction to preview it or download its PNG. **Export ZIP** downloads
 the individual PNGs, a packed sprite sheet, and a JSON manifest with each
 frame's pixel rectangle.
 
+Use the **Theme** menu in the header to choose Workshop, Rad 80’s, Terminal,
+Midnight, or Paper. Studio remembers the theme in your browser.
+
 | Input | Supported formats |
 | --- | --- |
 | Static meshes | OBJ, glTF, GLB, STL, PLY, OFF |
@@ -26,11 +29,74 @@ frame's pixel rectangle.
 | Images and atlases | PNG, JPEG, WebP, BMP, TGA |
 | Asset bundles | ZIP containing any supported input above and its companion files |
 
-Drop one ZIP into Studio and choose a model under **Asset in ZIP**. Studio
-lists models first and resolves bundled materials and textures using their
-relative paths. Leave the archive intact. ZIP uploads are limited to 32 MB
-with up to 96 MB of uncompressed contents. Blender's glTF export is the
-fallback for newer BLEND files that Assimp cannot read.
+### Scan a whole game
+
+Click **Scan game folder** and choose an installation folder, or drop the
+folder or a game archive onto the source panel. In **Game library**, expand
+folders in the sidebar and browse their contents in the scrollable file list.
+Use **All assets** to search across the game, or select a folder to scope the
+search to it. Sort by name, type, or size and filter by asset type. Select a
+result to inspect its original path and available metadata. **Add to workshop**
+queues a supported asset. **Add folder** loads supported models and textures
+from the selected folder and every subfolder, even when a library filter is
+active. Checked assets bake together as one static scene. Folder models start
+checked, and textures can be checked as flat layers or assigned to a model
+as a material override. Embedded materials are used by default.
+
+Select a part under **Move model** and adjust its X, Y, and Z offsets. After
+**Inspect asset**, Shift-drag in the scene preview to move the selected part
+in the view plane. **Folder assembly report** checks companion files for
+explicit positions and motion or material references. Verified file offsets
+can be applied per model with **Use file offset**. Driver's mount coordinates
+are shown in game units for reference. **Clear** removes the workshop source
+selection and keeps the game library available.
+**Export inventory** saves the scan as JSON. Select an embedded glTF animation
+to load its model and clip together.
+
+Folder scans and archive indexes run in the browser. Studio reads ZIP and
+ZIP64 archives, JAR, PK3 and other ZIP-based game packs, Quake PAK directories,
+and Doom WAD lump directories. It can index small nested packs too. A large
+game archive can be browsed without uploading it. A bake sends only the
+selected asset and resolved companions to the local server, up to 30 MB. ZIP
+members using storage or DEFLATE compression can be opened individually.
+
+The inventory distinguishes recognized assets from files the baker can
+actually open. For example, it lists BSP maps, DDS textures, and proprietary
+packages such as Unity bundles and Unreal containers, but does not unpack
+those proprietary containers or convert those map and texture formats. Use
+extracted assets for packages Studio cannot open. Newer BLEND files can be
+exported as glTF from Blender.
+
+### Open a GOG offline installer
+
+Drop the original Windows setup EXE and all matching BIN files together, or
+select the set with **Open GOG installer**. Keep the original filenames.
+A single-file offline installer only needs its EXE. Studio uses
+[innoextract](https://constexpr.org/innoextract/) on your PATH to unpack the
+game into a temporary cache and indexes that directory without running the
+installer. Some GOG packages also need `unar` and `lsar` for RAR data.
+Supported parts are copied to the local Studio server in chunks, so the
+ordinary asset upload limit does not apply. The cache needs room for both
+the installer and the unpacked game during extraction. **Close installer
+library** frees that cache. Use `studio.py --installer-cache /path/to/cache`
+to select another drive.
+
+If the browser reloads while Studio is still running, reselecting the same
+installer set reopens a completed library without copying the files again.
+For an unfinished import or a different set, **Replace active installer**
+closes the earlier session and retries with the selected files.
+
+GOG Linux `.sh` installers with an appended MojoSetup ZIP can be scanned
+directly in the browser. Online Galaxy installers and Windows installers
+that your installed version of innoextract cannot unpack are unsupported.
+
+The Windows PC release of **Driver: Parallel Lines** also gets a second scan
+inside its proprietary CHNK archives. Its vehicle parts, character meshes,
+and city meshes appear as GLB assets, and its embedded DDS textures appear
+as PNG assets. Select a library result to download it or add it to the
+workshop. These are static exports. Vehicle components are listed separately,
+and the importer uses the first available geometry LOD and base texture.
+Chunk layouts were checked against the [Driver Tools format reference](https://github.com/Fireboyd78/driver-tools).
 
 Drop an image to resize or restyle it. For an atlas, enable **Extract an
 atlas cell** and enter the rectangle in source pixels.

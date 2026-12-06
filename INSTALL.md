@@ -31,4 +31,8 @@ Choose **Try sample** to preview the included cube. For your own assets, drop a 
 
 Optional COLLADA DAE, FBX, and older Blender imports require the [Assimp command-line tool](https://github.com/assimp/assimp), available as `assimp` on your PATH. The core formats work immediately after installation.
 
+To open a GOG offline installer, install [innoextract](https://constexpr.org/innoextract/) and make it available on your PATH. Select the setup EXE and all matching BIN files together. Some installers also require `unar` and `lsar` for RAR data.
+
+Open a game folder, archive, or GOG installer to browse its asset tree. Use **Add folder** to add a branch to the workshop, select models and textures, and adjust each model's position before baking. The **Folder assembly report** shows placement and movement information found in companion files.
+
 Stop Studio before running a newer installer. Saved presets are stored in your browser under the local Studio address. GitHub releases also include `SHA256SUMS.txt` for checking the downloads.
