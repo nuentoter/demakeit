@@ -3,7 +3,9 @@ import struct
 from pathlib import Path
 
 def load_vox(path):
-    data=Path(path).read_bytes()
+    return parse_vox(Path(path).read_bytes())
+
+def parse_vox(data):
     if data[:4]!=b'VOX ': raise ValueError('Not VOX data (check Git LFS)')
     if len(data)<20 or data[8:12]!=b'MAIN': raise ValueError('Missing MAIN')
     content,children=struct.unpack_from('<II',data,12)
@@ -19,6 +21,7 @@ def load_vox(path):
         b=data[start:start+n]
         start+=n+k
         if tag==b'XYZI':
+            if len(b)<4: raise ValueError('Invalid XYZI')
             count=struct.unpack_from('<I',b)[0]
             if len(b)!=4+4*count: raise ValueError('Invalid XYZI')
             models.append(list(struct.iter_unpack('BBBB',b[4:])))

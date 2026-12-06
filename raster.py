@@ -2,23 +2,29 @@
 import math
 from PIL import Image
 
-def render(triangles, size, azimuth=0, elevation=45):
+def render(triangles, size, azimuth=0, elevation=45, *, framing=None, check=None):
     # triangles: (three xyz vertices, three UVs or None, RGBA color, PIL texture or None)
-    points=[p for t in triangles for p in t[0]]
-    if not points: raise ValueError("Empty scene")
-    center=[(min(p[i] for p in points)+max(p[i] for p in points))/2 for i in range(3)]
-    radius=max(math.dist(p,center) for p in points) or 1
-    scale=(size-4)/(2*radius)
+    if framing is None:
+        points=[p for t in triangles for p in t[0]]
+        if not points: raise ValueError("Empty scene")
+        center=[(min(p[i] for p in points)+max(p[i] for p in points))/2 for i in range(3)]
+        radius=max(math.dist(p,center) for p in points) or 1
+        scale=(size-4)/(2*radius)
+        anchor=(size/2,size/2)
+    else:
+        center, scale, anchor = framing
     a,e=map(math.radians,(azimuth,elevation))
     def project(p):
         x,y,z=[p[i]-center[i] for i in range(3)]
         u=math.cos(a)*x-math.sin(a)*z
         w=math.sin(a)*x+math.cos(a)*z
-        return (size/2+u*scale,size/2-(y*math.cos(e)-w*math.sin(e))*scale,y*math.sin(e)+w*math.cos(e))
+        return (anchor[0]+u*scale,anchor[1]-(y*math.cos(e)-w*math.sin(e))*scale,y*math.sin(e)+w*math.cos(e))
     image=Image.new("RGBA",(size,size))
     pixels=image.load()
     depth=[-math.inf]*(size*size)
-    for vertices,uv,color,texture in triangles:
+    for index,(vertices,uv,color,texture) in enumerate(triangles):
+        if check and index % 256 == 0:
+            check()
         p,q,r=map(project,vertices)
         den=(q[1]-r[1])*(p[0]-r[0])+(r[0]-q[0])*(p[1]-r[1])
         if abs(den)<1e-10: continue

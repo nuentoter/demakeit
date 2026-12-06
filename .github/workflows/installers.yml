@@ -1,0 +1,110 @@
+name: Build and publish installers
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packaging/VERSION'
+  workflow_dispatch:
+
+concurrency:
+  group: demakeit-installer-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            platform: linux
+            artifact: DemakeItStudio-Linux-x64.run
+          - runner: windows-2022
+            platform: windows
+            artifact: DemakeItStudio-Windows-x64-Setup.exe
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install build dependencies
+        run: python -m pip install -r requirements.txt "pyinstaller>=6.11,<7"
+      - name: Test the source build
+        run: python -m unittest discover -s tests -v
+      - name: Get CPython runtime notices
+        run: >
+          python -c "import sys, urllib.request;
+          version = '.'.join(str(part) for part in sys.version_info[:3]);
+          urllib.request.urlretrieve('https://raw.githubusercontent.com/python/cpython/v' + version + '/LICENSE', 'python-license.txt')"
+      - name: Build Linux installer
+        if: matrix.platform == 'linux'
+        run: python packaging/build.py --python-license python-license.txt
+      - name: Install and smoke-test Linux
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          export HOME="$RUNNER_TEMP/demakeit-home"
+          export XDG_DATA_HOME="$HOME/.local/share"
+          mkdir -p "$HOME"
+          sh dist/DemakeItStudio-Linux-x64.run
+          python packaging/smoke.py "$HOME/.local/bin/demakeit-studio"
+          sh dist/DemakeItStudio-Linux-x64.run --uninstall
+          test ! -e "$HOME/.local/bin/demakeit-studio"
+      - name: Build Windows installer
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          python packaging/build.py --python-license python-license.txt --iscc "$iscc"
+      - name: Install and smoke-test Windows
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $directory = Join-Path $env:RUNNER_TEMP 'DemakeIt Studio'
+          $setup = Start-Process -FilePath 'dist\DemakeItStudio-Windows-x64-Setup.exe' -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$directory`"" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { exit $setup.ExitCode }
+          python packaging/smoke.py (Join-Path $directory 'DemakeItStudio.exe')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $uninstall = Start-Process -FilePath (Join-Path $directory 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { exit $uninstall.ExitCode }
+          if (Test-Path (Join-Path $directory 'DemakeItStudio.exe')) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.platform }}
+          path: dist/${{ matrix.artifact }}
+          if-no-files-found: error
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installer-*
+          path: release
+          merge-multiple: true
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(cat packaging/VERSION)"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag already exists. Bump packaging/VERSION to publish another release."
+            exit 0
+          fi
+          (cd release && sha256sum DemakeItStudio-* > SHA256SUMS.txt)
+          gh release create "$tag" release/* --target "$GITHUB_SHA" \
+            --title "DemakeIt Studio $tag" --notes-file INSTALL.md

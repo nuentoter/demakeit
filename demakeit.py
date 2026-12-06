@@ -1,6 +1,7 @@
 import argparse
 import json
 import math
+import sys
 from pathlib import Path
 from PIL import Image, ImageDraw
 
@@ -44,14 +45,22 @@ def bake(vertices,faces,size=64,directions=8,elevation=45):
             draw.polygon([projected[i][:2] for i in f],fill=(shade,shade,shade,255))
         yield im
 
-def main():
-    p=argparse.ArgumentParser(description='CPU OBJ sprite baker')
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ['sprite']:
+        from textured import main as sprite_main
+        return sprite_main(argv[1:], prog='demakeit.py sprite')
+
+    p=argparse.ArgumentParser(
+        description='CPU OBJ sprite baker',
+        epilog='Use demakeit.py sprite --help for supported mesh formats and baking options.',
+    )
     p.add_argument('source',type=Path)
     p.add_argument('output',type=Path)
     p.add_argument('--size',type=int,choices=[16,32,64,128,256,512],default=64)
     p.add_argument('--directions',type=int,choices=[1,4,8,16],default=8)
     p.add_argument('--elevation',type=float,default=45)
-    a=p.parse_args()
+    a=p.parse_args(argv)
     if not 0<=a.elevation<=90: p.error('Elevation must be 0 to 90')
     vertices,faces=load_obj(a.source)
     a.output.mkdir(parents=True,exist_ok=True)

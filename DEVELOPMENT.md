@@ -26,5 +26,21 @@ Import adapters -> versioned scene IR -> sprite/world/spatial/style processors -
 ## Constraints
 Python 3.10+ and Pillow initially; native acceleration only after profiling. No proprietary assets committed. No automatic gameplay conversion. No guarantee of importing arbitrary commercial games. Avoid GPU-only dependencies. Default single worker; target 4 GB RAM systems, measure rather than claim performance. Use synthetic or permissively licensed fixtures. License selection remains owner decision.
 
-## First prototype
-OBJ positions and polygon faces -> orthographic grayscale sprites. Painter sorting is temporary and can fail on intersecting geometry. Texture, animation and world support are not yet implemented.
+## Current implementation
+
+The static sprite CLI bakes OBJ, glTF, GLB, and single-model VOX assets with
+the CPU depth rasterizer. The legacy grayscale OBJ command remains available.
+The [Veloren-to-Flare benchmark](benchmarks/001.md) checks a baked sprite against
+a real atlas cell.
+
+Studio now samples glTF transform and skin animation with shared sprite
+framing. Its scene export keeps transformed mesh nodes as placed tiles in
+separate elevation layers. Terrain analysis, collision, and navigation remain
+future milestones.
+
+## Releases
+
+Change `packaging/VERSION` on `main` to publish a new version. The installer
+workflow bundles Studio on native x64 runners, runs the tests, installs and
+smoke-tests both packages, and then publishes them with SHA-256 checksums.
+The workflow can also be dispatched from `main` to retry a failed release.

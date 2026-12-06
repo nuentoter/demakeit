@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DemakeIt Studio</title>
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/studio.js" defer></script>
+  <script src="/studio-tools.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="identity"><span class="mark" aria-hidden="true">D</span><strong>DemakeIt</strong><span class="studio">Studio</span></div>
+    <span class="local"><i></i> Local workspace</span>
+  </header>
+  <main>
+    <div class="intro">
+      <h1>Sprite workshop</h1>
+      <p>Bake 3D models or extract sprites from 2D game atlases.</p>
+    </div>
+    <div class="workspace">
+      <form class="panel controls" id="bake-form">
+        <div class="section">
+          <div class="section-heading"><h2>Source asset</h2><button type="button" class="quiet" id="sample">Try sample</button></div>
+          <input id="files" type="file" multiple hidden>
+          <button type="button" id="drop" class="drop">
+            <span class="upload-icon" aria-hidden="true">↑</span>
+            <strong>Drop game assets here</strong>
+            <span>or click to browse</span>
+          </button>
+          <p class="hint">ZIP, OBJ, glTF, GLB, STL, PLY, OFF, DAE, FBX, BLEND, VOX, Minecraft Java JSON, PNG, JPG, WebP, BMP, TGA · 32 MB per bake</p>
+          <label class="field" id="asset-field" hidden><span id="asset-label">Asset</span><select id="asset"></select></label>
+          <p class="hint" id="files-note" hidden></p>
+          <div class="source-actions" id="source-actions" hidden>
+            <button type="button" class="secondary" id="inspect">Inspect asset</button>
+            <button type="button" class="secondary" id="batch-picker">Choose batch</button>
+          </div>
+          <div id="batch-options" hidden>
+            <label class="field">Batch assets<select id="batch-assets" multiple size="5"></select></label>
+            <button class="quiet" type="button" id="select-batch">Select all models</button>
+          </div>
+          <p class="hint" id="minecraft-note" hidden>Drop the model JSON with its PNG textures and any parent model JSON files.</p>
+          <div id="png-options" hidden>
+            <label class="crop-toggle"><input type="checkbox" id="crop"> Extract an atlas cell</label>
+            <div class="fields" id="crop-box" hidden>
+              <label class="field">Left (px)<input type="number" id="crop-x" min="0" value="0" required></label>
+              <label class="field">Top (px)<input type="number" id="crop-y" min="0" value="0" required></label>
+              <label class="field">Width (px)<input type="number" id="crop-width" min="1" value="64" required></label>
+              <label class="field">Height (px)<input type="number" id="crop-height" min="1" value="64" required></label>
+            </div>
+          </div>
+        </div>
+        <div class="section">
+          <h2>Output style</h2>
+          <div class="styles" role="group" aria-label="Output style">
+            <label hidden><input type="radio" name="style" value="original"><span><b aria-hidden="true">■</b> Original colors</span></label>
+            <label><input type="radio" name="style" value="isometric" checked><span><b aria-hidden="true">◇</b> Isometric</span></label>
+            <label><input type="radio" name="style" value="side"><span><b aria-hidden="true">◫</b> Side view</span></label>
+            <label><input type="radio" name="style" value="top"><span><b aria-hidden="true">⊞</b> Top-down</span></label>
+            <label><input type="radio" name="style" value="mono"><span><b aria-hidden="true">◐</b> Monochrome</span></label>
+          </div>
+          <div class="fields">
+            <label class="field">Sprite size<select id="size"><option>32</option><option selected>64</option><option>128</option><option>256</option></select></label>
+            <label class="field" id="direction-field">Directions<select id="directions"><option>1</option><option selected>4</option><option>8</option></select></label>
+          </div>
+        </div>
+        <details class="section">
+          <summary>Camera and anchors</summary>
+          <div class="fields">
+            <label class="field">Up axis<select id="up-axis"><option value="y">Y up</option><option value="z">Z up</option><option value="x">X up</option></select></label>
+            <label class="field">Anchor<select id="anchor"><option value="center">Center</option><option value="ground">Ground</option></select></label>
+            <label class="field">Azimuth (°)<input id="azimuth" type="number" min="-360" max="360" step="any" placeholder="Style default"></label>
+            <label class="field">Elevation (°)<input id="elevation" type="number" min="0" max="90" step="any" placeholder="Style default"></label>
+            <label class="field">Pixels per unit<input id="scale" type="number" min="0" max="10000" step="any" placeholder="Auto fit"></label>
+            <label class="field">Anchor X (px)<input id="anchor-x" type="number" min="0" max="256" step="any" placeholder="Auto"></label>
+            <label class="field">Anchor Y (px)<input id="anchor-y" type="number" min="0" max="256" step="any" placeholder="Auto"></label>
+          </div>
+        </details>
+        <details class="section">
+          <summary>Pixel finish</summary>
+          <div class="fields">
+            <label class="field">Color count<input type="number" id="colors" min="0" max="256" placeholder="Unlimited"></label>
+            <label class="field">Brightness<input type="number" id="brightness" min=".1" max="3" step=".1" value="1"></label>
+            <label class="field">Directional light<input type="number" id="light" min="0" max="1" step=".1" value="0"></label>
+          </div>
+          <label class="field palette-field">Custom palette<input type="text" id="palette" placeholder="#e6d0bd #714f4f"></label>
+          <div class="toggles">
+            <label><input type="checkbox" id="dither"> Dither</label>
+            <label><input type="checkbox" id="outline"> Outline</label>
+            <label><input type="checkbox" id="compare"> Compare first frame</label>
+          </div>
+        </details>
+        <details class="section" id="motion-settings">
+          <summary>Animation and export</summary>
+          <div class="fields">
+            <label class="field">Clip<select id="clip"><option value="">Static pose</option></select></label>
+            <label class="field">Frames per second<input type="number" id="fps" min="1" max="30" step="1" value="8"></label>
+          </div>
+          <p class="hint">Inspect a glTF or GLB to list its clips.</p>
+          <div class="toggles">
+            <label><input type="checkbox" id="aseprite"> Aseprite JSON</label>
+            <label><input type="checkbox" id="godot"> Godot SpriteFrames</label>
+            <label><input type="checkbox" id="scene"> Tiled scene map</label>
+          </div>
+          <label class="field palette-field" id="godot-path-field" hidden>Godot sheet path<input id="godot-path" type="text" value="res://sheet.png"></label>
+        </details>
+        <details class="section">
+          <summary>Saved presets</summary>
+          <div class="fields">
+            <label class="field">Preset name<input id="preset-name" type="text" maxlength="60"></label>
+            <label class="field">Saved preset<select id="presets"><option value="">Choose preset</option></select></label>
+          </div>
+          <div class="source-actions">
+            <button class="secondary" type="button" id="save-preset">Save</button>
+            <button class="secondary" type="button" id="load-preset">Apply</button>
+            <button class="quiet" type="button" id="delete-preset">Delete</button>
+          </div>
+        </details>
+        <div class="actions"><button class="primary" id="bake" type="submit" disabled>Bake sprites <span aria-hidden="true">→</span></button></div>
+      </form>
+      <section class="panel preview">
+        <div class="preview-header">
+          <div><h2>Sprite preview</h2><p id="details">Select an asset and bake to preview it.</p></div>
+          <label class="field zoom">Zoom<select id="zoom"><option value="1">100%</option><option value="2">200%</option><option value="4" selected>400%</option><option value="8">800%</option></select></label>
+        </div>
+        <div class="canvas" id="canvas">
+          <div class="empty" id="empty"><span aria-hidden="true">◇</span><p>No sprites yet</p></div>
+          <img id="original" alt="Before pixel styling" hidden>
+          <img id="sprite" alt="" hidden>
+        </div>
+        <div class="frames" id="frames" aria-label="Sprite directions"></div>
+        <div class="preview-footer">
+          <p id="status" role="status" aria-live="polite"></p>
+          <button class="secondary" id="cancel" type="button" hidden>Cancel</button>
+          <label class="field" id="batch-results-field" hidden>Batch result<select id="batch-results"></select></label>
+          <button class="secondary" id="batch-export" type="button" hidden>Export batch</button>
+          <button class="secondary" id="download" type="button" disabled>Download PNG</button>
+          <button class="secondary" id="export" type="button" disabled>Export ZIP</button>
+        </div>
+        <section class="inspection" id="inspection" hidden aria-label="Source inspection">
+          <div class="section-heading"><h2 id="source-title">Source preview</h2><button class="quiet" id="close-inspection" type="button">Close</button></div>
+          <canvas id="source-canvas" width="720" height="440" aria-label="Source preview"></canvas>
+          <div class="source-actions" id="source-camera" hidden>
+            <p class="hint">Drag to orbit.</p><button class="secondary" type="button" id="use-camera">Use this angle</button>
+          </div>
+          <div class="source-actions" id="atlas-actions" hidden>
+            <p class="hint">Click a cell or drag a rectangle.</p>
+            <label class="crop-toggle"><input type="checkbox" id="grid"> Slice whole grid</label>
+          </div>
+          <details open><summary>Import report</summary><pre id="import-report"></pre></details>
+        </section>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
