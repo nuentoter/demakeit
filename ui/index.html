@@ -83,6 +83,7 @@
           <p id="library-description"></p>
           <dl id="library-metadata"></dl>
           <button class="primary" id="library-use" type="button" disabled>Add to workshop <span aria-hidden="true">→</span></button>
+          <button class="secondary library-download" id="library-duplicate" type="button" hidden>Duplicate model</button>
           <button class="secondary library-download" id="library-download" type="button" hidden>Download asset</button>
         </section>
       </div>
@@ -106,20 +107,6 @@
           <div id="scene-assets" hidden>
             <fieldset><legend>Models</legend><div class="scene-checklist" id="scene-models"></div></fieldset>
             <fieldset><legend>Textures</legend><div class="scene-checklist" id="scene-textures"></div></fieldset>
-            <div id="scene-placement" hidden>
-              <label class="field">Move model<select id="scene-target"></select></label>
-              <div class="scene-offsets">
-                <label class="field">X offset<input id="scene-x" type="number" min="-100000" max="100000" step="any" value="0"></label>
-                <label class="field">Y offset<input id="scene-y" type="number" min="-100000" max="100000" step="any" value="0"></label>
-                <label class="field">Z offset<input id="scene-z" type="number" min="-100000" max="100000" step="any" value="0"></label>
-              </div>
-              <label class="field">Material texture<select id="scene-texture"></select></label>
-              <p class="hint">Unassigned textures appear as flat layers in the scene.</p>
-              <div class="source-actions">
-                <button type="button" class="secondary" id="scene-reset-offset">Reset offset</button>
-                <button type="button" class="quiet" id="scene-apply-offset" hidden>Use file offset</button>
-              </div>
-            </div>
             <details id="scene-analysis" hidden><summary>Folder assembly report</summary><pre id="scene-analysis-text"></pre></details>
           </div>
           <div class="source-actions" id="source-actions" hidden>
@@ -211,6 +198,35 @@
         <div class="actions"><button class="primary" id="bake" type="submit" disabled>Bake sprites <span aria-hidden="true">→</span></button></div>
       </form>
       <section class="panel preview">
+        <section class="inspection" id="inspection" hidden aria-label="Source inspection">
+          <div class="section-heading"><h2 id="source-title">Source preview</h2><button class="quiet" id="close-inspection" type="button">Close</button></div>
+          <p class="hint" id="scene-preview-status" role="status"></p>
+          <canvas id="source-canvas" width="720" height="440" aria-label="Source preview"></canvas>
+          <div id="scene-placement" hidden>
+            <label class="field">Move model<select id="scene-target"></select></label>
+            <div class="scene-offsets">
+              <label class="field">X offset<input id="scene-x" form="bake-form" type="number" min="-100000" max="100000" step="any" value="0"></label>
+              <label class="field">Y offset<input id="scene-y" form="bake-form" type="number" min="-100000" max="100000" step="any" value="0"></label>
+              <label class="field">Z offset<input id="scene-z" form="bake-form" type="number" min="-100000" max="100000" step="any" value="0"></label>
+            </div>
+            <label class="field">Material texture<select id="scene-texture"></select></label>
+            <p class="hint">Unassigned textures appear as flat layers in the scene.</p>
+            <div class="source-actions">
+              <button type="button" class="secondary" id="scene-duplicate">Duplicate model</button>
+              <button type="button" class="quiet" id="scene-remove-copy" hidden>Remove copy</button>
+              <button type="button" class="secondary" id="scene-reset-offset">Reset offset</button>
+              <button type="button" class="quiet" id="scene-apply-offset" hidden>Use file offset</button>
+            </div>
+          </div>
+          <div class="source-actions" id="source-camera" hidden>
+            <p class="hint" id="source-camera-help">Drag to orbit.</p><button class="secondary" type="button" id="use-camera">Use this angle</button>
+          </div>
+          <div class="source-actions" id="atlas-actions" hidden>
+            <p class="hint">Click a cell or drag a rectangle.</p>
+            <label class="crop-toggle"><input type="checkbox" id="grid"> Slice whole grid</label>
+          </div>
+          <details id="source-report"><summary>Import report</summary><pre id="import-report"></pre></details>
+        </section>
         <div class="preview-header">
           <div><h2>Sprite preview</h2><p id="details">Select an asset and bake to preview it.</p></div>
           <label class="field zoom">Zoom<select id="zoom"><option value="1">100%</option><option value="2">200%</option><option value="4" selected>400%</option><option value="8">800%</option></select></label>
@@ -229,18 +245,6 @@
           <button class="secondary" id="download" type="button" disabled>Download PNG</button>
           <button class="secondary" id="export" type="button" disabled>Export ZIP</button>
         </div>
-        <section class="inspection" id="inspection" hidden aria-label="Source inspection">
-          <div class="section-heading"><h2 id="source-title">Source preview</h2><button class="quiet" id="close-inspection" type="button">Close</button></div>
-          <canvas id="source-canvas" width="720" height="440" aria-label="Source preview"></canvas>
-          <div class="source-actions" id="source-camera" hidden>
-            <p class="hint" id="source-camera-help">Drag to orbit.</p><button class="secondary" type="button" id="use-camera">Use this angle</button>
-          </div>
-          <div class="source-actions" id="atlas-actions" hidden>
-            <p class="hint">Click a cell or drag a rectangle.</p>
-            <label class="crop-toggle"><input type="checkbox" id="grid"> Slice whole grid</label>
-          </div>
-          <details open><summary>Import report</summary><pre id="import-report"></pre></details>
-        </section>
       </section>
     </div>
   </main>

@@ -7,6 +7,8 @@ const sceneChecks = new Set();
 const scenePositions = new Map();
 const sceneMaterials = new Map();
 const sceneSuggestions = new Map();
+const sceneDuplicates = new Map();
+const sceneDuplicateNumbers = new Map();
 let assemblyRevision = 0;
 let folderAnalysisRevision = 0;
 
@@ -19,10 +21,13 @@ function resetAssembly() {
   scenePositions.clear();
   sceneMaterials.clear();
   sceneSuggestions.clear();
+  sceneDuplicates.clear();
+  sceneDuplicateNumbers.clear();
   assemblyRevision++;
   folderAnalysisRevision++;
   byId('scene-analysis').hidden = true;
   byId('scene-assets').hidden = true;
+  byId('scene-placement').hidden = true;
   updateClearSource();
 }
 
@@ -50,10 +55,18 @@ function updatePlacement() {
     ...textures.slice(0, 64).map((name) => new Option(name.split('/').at(-1), name)));
   sceneTexture.value = textures.includes(sceneMaterials.get(path)) ? sceneMaterials.get(path) : '';
   byId('scene-apply-offset').hidden = !sceneSuggestions.has(path);
+  byId('scene-remove-copy').hidden = !sceneDuplicates.has(path);
 }
 
 function syncAssembly(entries, selectTextures) {
   for (const entry of entries) {
+    if (entry.duplicateOf) {
+      sceneDuplicates.set(entry.path, entry.duplicateOf);
+      const offset = scenePositions.get(entry.copyPlacementFrom);
+      if (offset) scenePositions.set(entry.path, [...offset]);
+      const texture = sceneMaterials.get(entry.copyPlacementFrom);
+      if (texture) sceneMaterials.set(entry.path, texture);
+    }
     if (selectTextures || !imageExtension.test(entry.path)) sceneChecks.add(entry.path);
   }
   const models = document.createDocumentFragment();
@@ -72,9 +85,8 @@ function syncAssembly(entries, selectTextures) {
       if (input.checked) sceneChecks.add(path);
       else sceneChecks.delete(path);
       assemblyRevision++;
-      clearInspection();
       setAssemblySource();
-      showStatus('Scene selection changed. Inspect or bake to preview.');
+      queueScenePreview();
     });
     (image ? textures : models).append(label);
   }
@@ -93,9 +105,10 @@ function syncAssembly(entries, selectTextures) {
   assemblyRevision++;
   setAssemblySource();
   updateClearSource();
+  queueScenePreview();
 }
 
-function assemblyComposition() {
+function assemblyComposition(force = false) {
   if (!workshopLibrary || !sceneChecks.size) return null;
   const paths = [...sceneChecks];
   const assigned = new Set(paths.map((path) => sceneMaterials.get(path)).filter((path) => sceneChecks.has(path)));
@@ -103,7 +116,7 @@ function assemblyComposition() {
     path, offset: scenePositions.get(path) || (imageExtension.test(path) ? [0, 0, index * .001] : [0, 0, 0]),
     ...(assigned.has(sceneMaterials.get(path)) ? {texture: sceneMaterials.get(path)} : {}),
   }));
-  return paths.length > 1 || parts.some((part) => part.texture || part.offset.some(Boolean)) ? parts : null;
+  return force || paths.length > 1 || parts.some((part) => part.texture || part.offset.some(Boolean)) ? parts : null;
 }
 
 async function assemblyData(composition) {
@@ -115,7 +128,7 @@ async function assemblyData(composition) {
   for (const part of composition) {
     for (const path of [part.path, part.texture].filter(Boolean)) {
       if (included.has(path)) continue;
-      for (const [name, blob] of await selectLibraryFiles(workshopLibrary, path, included)) {
+      for (const [name, blob] of await workshopAssetFiles(path, included)) {
         if (included.has(name)) continue;
         total += blob.size;
         if (total > libraryBakeLimit || included.size >= 256) throw new Error('Scene files exceed the 30 MB / 256 file limit.');
@@ -125,6 +138,16 @@ async function assemblyData(composition) {
     }
   }
   return data;
+}
+
+async function workshopAssetFiles(path, cached) {
+  const origin = sceneDuplicates.get(path);
+  const dependencies = await selectLibraryFiles(workshopLibrary, origin || path, cached);
+  if (origin) {
+    dependencies.set(path, dependencies.get(origin));
+    dependencies.delete(origin);
+  }
+  return dependencies;
 }
 
 function updateSceneOffset(offset) {
@@ -218,6 +241,7 @@ sceneTarget.addEventListener('change', () => {
 sceneTexture.addEventListener('change', () => {
   if (sceneTarget.value) sceneMaterials.set(sceneTarget.value, sceneTexture.value);
   updateAssetControls();
+  queueScenePreview();
 });
 for (const field of sceneOffsets) {
   field.addEventListener('input', () => {
@@ -229,6 +253,22 @@ for (const field of sceneOffsets) {
 byId('scene-reset-offset').addEventListener('click', () => {
   updateSceneOffset([0, 0, 0]);
   updatePlacement();
+});
+byId('scene-duplicate').addEventListener('click', () => duplicateWorkshopModel(sceneTarget.value));
+byId('scene-remove-copy').addEventListener('click', () => {
+  const path = sceneTarget.value;
+  if (busy || !sceneDuplicates.delete(path)) return;
+  libraryBoard = libraryBoard.filter((name) => name !== path);
+  asset.selectedOptions[0]?.remove();
+  sceneChecks.delete(path);
+  scenePositions.delete(path);
+  sceneMaterials.delete(path);
+  clearPreview();
+  resetTools();
+  syncAssembly([], false);
+  byId('files-note').hidden = !libraryBoard.length;
+  byId('scene-assets').hidden = !libraryBoard.length;
+  showStatus(`Removed ${path.split('/').at(-1)} from the workshop.`);
 });
 byId('scene-apply-offset').addEventListener('click', () => {
   const suggestion = sceneSuggestions.get(sceneTarget.value);

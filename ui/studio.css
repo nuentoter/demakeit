@@ -193,7 +193,8 @@ input[type="text"] { width: 100%; min-width: 0; padding: 9px; border: 1px solid 
 .toggles label { font-size: 13px; color: var(--muted); }
 .toggles input { accent-color: var(--accent); }
 .palette-field, #batch-options { margin-top: 12px; }
-.inspection { border-top: 1px solid var(--edge); padding: 20px; }
+.inspection { border-bottom: 1px solid var(--edge); padding: 20px; }
+.inspection canvas[hidden], #scene-preview-status:empty { display: none; }
 .inspection canvas { display: block; width: 100%; max-width: 720px; margin: 12px auto 0; border: 1px solid var(--edge); border-radius: 8px; background: var(--well); touch-action: none; cursor: grab; }
 .inspection canvas.atlas { cursor: crosshair; }
 .inspection details { margin-top: 14px; }
@@ -281,6 +282,7 @@ input[type="text"] { width: 100%; min-width: 0; padding: 9px; border: 1px solid 
 .scene-checklist input { accent-color: var(--accent); }
 .scene-checklist span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #scene-placement, #scene-analysis { margin-top: 14px; }
+#source-canvas[hidden] + #scene-placement { display: none; }
 .scene-offsets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
 .scene-offsets input { padding: 6px; }
 #scene-analysis-text { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }

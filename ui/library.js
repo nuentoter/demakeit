@@ -5,6 +5,7 @@ const librarySearch = byId('library-search');
 const libraryStatus = byId('library-status');
 const libraryList = byId('library-list');
 const libraryUse = byId('library-use');
+const libraryDuplicate = byId('library-duplicate');
 const libraryTree = byId('library-tree');
 const libraryBreadcrumbs = byId('library-breadcrumbs');
 const libraryListSpace = byId('library-list-space');
@@ -351,6 +352,7 @@ function showLibraryDetail(entry) {
       entry?.canBake ? 'Available in the sprite workshop.' :
       entry ? 'Listed in the inventory. No baker is available for this format.' : '');
   libraryUse.disabled = !entry?.canBake;
+  libraryDuplicate.hidden = !entry?.canBake || Boolean(entry.owner) || !modelExtension.test(entry.path);
   const downloadAsset = byId('library-download');
   downloadAsset.hidden = !entry?.generated;
   const extension = entry?.path.split('.').at(-1).toUpperCase();
@@ -480,9 +482,9 @@ async function openGame(input, title, progressPromise) {
   }
 }
 
-function queueWorkshopAssets(entries, selectTextures = true) {
-  if (workshopLibrary !== gameLibrary) {
-    workshopLibrary = gameLibrary;
+function queueWorkshopAssets(entries, selectTextures = true, library = gameLibrary) {
+  if (workshopLibrary !== library) {
+    workshopLibrary = library;
     libraryBoard = [];
     resetAssembly();
   }
@@ -499,7 +501,7 @@ function queueWorkshopAssets(entries, selectTextures = true) {
   asset.replaceChildren(options);
   asset.value = entries[0].path;
   byId('files-note').hidden = false;
-  byId('files-note').textContent = librarySource;
+  if (library === gameLibrary) byId('files-note').textContent = librarySource;
   bake.disabled = false;
   clearPreview();
   resetTools();
@@ -539,6 +541,32 @@ function addFolderToWorkshop() {
   form.scrollIntoView({block: 'start'});
 }
 
+function duplicateLibraryModel() {
+  if (busy || libraryDuplicate.hidden || !librarySelected || !gameLibrary) return;
+  duplicateWorkshopModel(librarySelected.path, gameLibrary);
+  form.scrollIntoView({block: 'start'});
+}
+
+function duplicateWorkshopModel(model, library = workshopLibrary) {
+  if (busy || !library || !model) return;
+  const sameWorkshop = workshopLibrary === library;
+  const source = (sameWorkshop && sceneDuplicates.get(model)) || model;
+  const dot = source.lastIndexOf('.');
+  const occupied = new Set(sameWorkshop ? libraryBoard : []);
+  let number = (sameWorkshop && sceneDuplicateNumbers.get(source)) || 1;
+  let path;
+  do {
+    path = `${source.slice(0, dot)}-${number++}${source.slice(dot)}`;
+  } while (occupied.has(path) || library.byPath.has(path));
+  queueWorkshopAssets([{path, duplicateOf: source, copyPlacementFrom: model}], true, library);
+  sceneDuplicateNumbers.set(source, number);
+  sceneTarget.value = path;
+  sceneTarget.dispatchEvent(new Event('change'));
+  const message = `Added ${path.split('/').at(-1)} to the workshop.`;
+  showStatus(message);
+  if (library === gameLibrary) libraryHeadline(message);
+}
+
 function resetLibraryWorkshop() {
   workshopLibrary = undefined;
   libraryBoard = [];
@@ -557,6 +585,7 @@ for (const item of [librarySearch, libraryKinds, librarySort]) {
   });
 }
 libraryUse.addEventListener('click', () => { if (librarySelected) addToWorkshop(librarySelected); });
+libraryDuplicate.addEventListener('click', duplicateLibraryModel);
 libraryAddFolder.addEventListener('click', addFolderToWorkshop);
 byId('library-download').addEventListener('click', async (event) => {
   const entry = librarySelected;

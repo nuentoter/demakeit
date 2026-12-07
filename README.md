@@ -43,9 +43,11 @@ active. Checked assets bake together as one static scene. Folder models start
 checked, and textures can be checked as flat layers or assigned to a model
 as a material override. Embedded materials are used by default.
 
-Select a part under **Move model** and adjust its X, Y, and Z offsets. After
-**Inspect asset**, Shift-drag in the scene preview to move the selected part
-in the view plane. **Folder assembly report** checks companion files for
+Checking a model opens the live scene preview. Select a part under **Move model**
+and adjust its X, Y, and Z offsets, or Shift-drag in the preview to move it
+in the view plane. **Duplicate model** adds an independently movable copy
+to the workshop with a numbered filename, such as `wheel-1.obj`.
+**Folder assembly report** checks companion files for
 explicit positions and motion or material references. Verified file offsets
 can be applied per model with **Use file offset**. Driver's mount coordinates
 are shown in game units for reference. **Clear** removes the workshop source

@@ -171,7 +171,7 @@ async function assetData(name) {
   const data = new FormData();
   data.set('model', name);
   if (workshopLibrary) {
-    for (const [path, payload] of await selectLibraryFiles(workshopLibrary, name)) {
+    for (const [path, payload] of await workshopAssetFiles(name)) {
       data.append('asset', payload, path);
     }
     return data;

@@ -9,6 +9,8 @@ let inspection;
 let atlasImage;
 let atlasLayout;
 let sceneProjection;
+let previewTimer;
+let previewRequest;
 let camera = {yaw: 45, pitch: 35.264};
 let drag;
 let batch = [];
@@ -16,7 +18,11 @@ let currentJob;
 let cancelRequested = false;
 
 function clearInspection() {
+  clearTimeout(previewTimer);
+  previewRequest?.abort();
+  previewRequest = undefined;
   inspection = undefined;
+  sceneProjection = undefined;
   atlasImage = undefined;
   byId('inspection').hidden = true;
   byId('clip').replaceChildren(new Option('Static pose', ''));
@@ -81,7 +87,8 @@ async function runBake(separate = false) {
     showStatus('Select up to 24 assets for one batch.', true);
     return;
   }
-  const controls = [...form.querySelectorAll('button, input, select')];
+  const controls = [...document.querySelectorAll(
+    '#bake-form :is(button, input, select), #scene-placement :is(button, input, select)')];
   const saved = controls.map((control) => control.disabled);
   for (const control of controls) control.disabled = true;
   // Build from values because disabled controls are excluded from form serialization.
@@ -137,6 +144,7 @@ async function runBake(separate = false) {
     busy = false;
     byId('cancel').hidden = true;
     controls.forEach((control, index) => { control.disabled = saved[index]; });
+    byId('inspect').disabled = !asset.value;
     updateAssetControls();
   }
 }
@@ -297,23 +305,46 @@ function reportText(data) {
   return [...lines, `Input files:\n${data.files.join('\n')}`].join('\n\n');
 }
 
-async function inspectSelected() {
-  if (busy || !asset.value) return;
+function queueScenePreview() {
+  clearInspection();
+  if (!workshopLibrary || !sceneChecks.size) return;
+  byId('inspection').hidden = false;
+  byId('source-title').textContent = 'Sprite scene preview';
+  byId('scene-preview-status').textContent = 'Loading scene…';
+  sourceCanvas.hidden = true;
+  byId('source-camera').hidden = true;
+  byId('atlas-actions').hidden = true;
+  byId('source-report').hidden = true;
+  previewTimer = setTimeout(() => inspectSelected(true), 100);
+}
+
+async function inspectSelected(live = false) {
+  if ((!live && busy) || !asset.value) return;
+  clearTimeout(previewTimer);
+  previewRequest?.abort();
+  const request = new AbortController();
+  previewRequest = request;
   const name = asset.value;
-  const composition = assemblyComposition();
+  const composition = assemblyComposition(live && Boolean(sceneTarget.value));
   const revision = assemblyRevision;
   const options = composition ? {composition, axis: byId('up-axis').value} : null;
   const button = byId('inspect');
-  button.disabled = true;
-  showStatus('Inspecting asset…');
+  if (!live) {
+    button.disabled = true;
+    showStatus('Inspecting asset…');
+  }
   try {
     const upload = composition ? await assemblyData(composition) : await assetData(name);
+    request.signal.throwIfAborted();
     if (options) upload.set('options', JSON.stringify(options));
-    const data = await readResponse(await fetch('/api/inspect', {method:'POST', body:upload}));
-    if (name !== asset.value || revision !== assemblyRevision) return;
+    const data = await readResponse(await fetch('/api/inspect', {method:'POST', body:upload, signal:request.signal}));
+    if (request.signal.aborted || (!live && name !== asset.value) || revision !== assemblyRevision) return;
     if (composition) data.sceneOffsets = new Map(composition.map((part) => [part.path, part.offset]));
     inspection = data;
     byId('inspection').hidden = false;
+    byId('scene-preview-status').textContent = '';
+    byId('source-report').hidden = false;
+    sourceCanvas.hidden = false;
     byId('source-title').textContent = data.image_size ? 'Atlas preview' : composition ? 'Sprite scene preview' : '3D source preview';
     byId('source-camera').hidden = Boolean(data.image_size);
     byId('source-camera-help').textContent = composition ? 'Drag to orbit. Shift-drag to move the selected model.' : 'Drag to orbit.';
@@ -331,16 +362,28 @@ async function inspectSelected() {
       atlasImage = undefined;
       drawSource();
     }
-    byId('inspection').scrollIntoView({block: 'nearest'});
-    showStatus(data.missing?.length ? `${data.missing.length} unresolved references` : 'Source ready');
+    if (!live) {
+      byId('inspection').scrollIntoView({block: 'nearest'});
+      showStatus(data.missing?.length ? `${data.missing.length} unresolved references` : 'Source ready');
+    }
   } catch (error) {
-    showStatus(error.message, true);
+    if (request.signal.aborted) return;
+    if (live || sourceCanvas.hidden) byId('scene-preview-status').textContent = error.message;
+    if (!live) showStatus(error.message, true);
   } finally {
-    button.disabled = !asset.value;
+    if (previewRequest === request) {
+      previewRequest = undefined;
+      button.disabled = busy || !asset.value;
+    }
   }
 }
-byId('inspect').addEventListener('click', inspectSelected);
-byId('close-inspection').addEventListener('click', () => { byId('inspection').hidden = true; });
+byId('inspect').addEventListener('click', () => inspectSelected());
+byId('close-inspection').addEventListener('click', () => {
+  clearTimeout(previewTimer);
+  previewRequest?.abort();
+  byId('inspect').disabled = busy || !asset.value;
+  byId('inspection').hidden = true;
+});
 
 function orientPoint([x, y, z]) {
   const axis = byId('up-axis').value;
@@ -489,3 +532,6 @@ byId('use-camera').addEventListener('click', () => {
 for (const id of ['up-axis', 'anchor', 'anchor-x', 'anchor-y', 'scale', 'size', 'crop', 'grid', ...cropFields.map((field) => field.id)]) {
   byId(id).addEventListener('input', drawSource);
 }
+byId('up-axis').addEventListener('input', () => {
+  if (workshopLibrary && sceneChecks.size && !byId('inspection').hidden) queueScenePreview();
+});
