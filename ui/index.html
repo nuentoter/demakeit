@@ -12,7 +12,39 @@
   <script src="/library.js" defer></script>
   <script src="/gog.js" defer></script>
   <script src="/assembly.js" defer></script>
-</head>
+<style>
+body.forge{background:#100d0c;color:#f4e9d7;--bg:#100d0c;--panel:#211b19;--text:#f4e9d7;--muted:#bdb0a2;--accent:#ffb64d}
+body.forge .topbar,body.forge .panel{background:#211b19;border-color:#8b6439;color:#f4e9d7}
+body.forge .primary,body.forge #forge-next{background:#ffb64d;color:#21150b;border:1px solid #e4b86e}
+body.forge .workspace{display:grid;grid-template-columns:minmax(280px,32%) minmax(0,1fr);gap:16px}
+body.forge .controls{grid-column:1;grid-row:1}
+body.forge .preview{grid-column:2;grid-row:1}
+.forge-rail{display:flex;flex-wrap:wrap;gap:5px;margin:12px 0}
+.forge-rail button,.forge-nav button{padding:9px 12px;background:#302721;color:#f4e9d7;border:1px solid #b98a49;border-radius:3px;cursor:pointer}
+.forge-rail button[aria-current=step]{background:#ffb64d;color:#21150b}
+.forge-rail button:disabled{opacity:.5;cursor:default}
+.forge-machine{position:relative;overflow:hidden;height:155px;border:4px ridge #b98a49;background:linear-gradient(90deg,#211b19,#382c22 25%,#181415 50%,#382c22 75%,#211b19);margin:0 0 12px;isolation:isolate}
+.forge-machine:before{content:"";position:absolute;inset:8px 12px 25px;border:8px ridge #a85d36;border-bottom:0;pointer-events:none}
+.forge-chamber{position:absolute;left:36%;width:28%;top:12px;bottom:21px;border:6px ridge #b98a49;background:#160f0d;box-shadow:inset 0 0 20px #ed702b66;z-index:2;display:grid;place-items:start center;padding:8px;color:#e4b86e;text-align:center;font:bold 13px monospace}
+.forge-belt{position:absolute;bottom:12px;left:0;right:0;height:16px;border-block:3px solid #655d59;background:repeating-linear-gradient(110deg,#211b19 0 10px,#b98a49 10px 15px);z-index:1}
+.forge-item{position:absolute;left:18%;bottom:28px;width:60px;height:60px;display:grid;place-items:center;color:#39dce7;font-size:38px;z-index:3;transition:left .45s ease;image-rendering:pixelated}
+.forge-item img,.forge-item canvas{max-width:60px;max-height:60px;object-fit:contain}
+.forge-machine.running .forge-item{animation:forge-travel .85s linear forwards}
+.forge-machine.running .forge-belt{animation:forge-belt .3s linear infinite}
+.forge-machine.running .forge-chamber{box-shadow:inset 0 0 35px #ed702b}
+@keyframes forge-travel{0%{left:18%;opacity:1}45%{left:45%;opacity:0}65%{left:55%;opacity:0}100%{left:82%;opacity:1}}
+@keyframes forge-belt{to{background-position:30px 0}}
+@keyframes forge-drop{from{transform:translateY(-85px)}to{transform:translateY(0)}}
+.forge-item.arrival{animation:forge-drop .35s ease-in}
+.forge-nav{display:flex;gap:10px;align-items:center;justify-content:space-between;margin:12px 0;flex-wrap:wrap}
+.forge-note{font-size:13px;color:#bdb0a2}
+.forge-menu{padding:40px 20px;text-align:center;border:4px ridge #b98a49;background:linear-gradient(120deg,#211b19,#493121,#211b19);margin:16px 0}
+.forge-menu button{margin:8px;padding:12px 22px}
+body:not(.forge) .forge-only{display:none!important}
+body.forge [data-forge-hidden]{display:none!important}
+@media(max-width:850px){body.forge .workspace{grid-template-columns:1fr}body.forge .controls,body.forge .preview{grid-column:1;grid-row:auto}}
+@media(prefers-reduced-motion:reduce){.forge-machine *{animation:none!important;transition:none!important}}
+</style></head>
 <body>
   <header class="topbar">
     <div class="identity"><span class="mark" aria-hidden="true">D</span><strong>DemakeIt</strong><span class="studio">Studio</span></div>
@@ -20,7 +52,7 @@
       <span class="local"><i></i> Local workspace</span>
       <label class="theme-picker">Theme
         <select id="theme">
-          <option value="workshop">Workshop</option>
+          <option value="forge">Brass Forge</option><option value="workshop">Workshop</option>
           <option value="rad">Rad 80’s</option>
           <option value="terminal">Terminal</option>
           <option value="midnight">Midnight</option>
@@ -29,7 +61,7 @@
       </label>
     </div>
   </header>
-  <main>
+  <main><section class="forge-menu forge-only" id="forge-menu"><h1>DEMAKEIT · BRASS FORGE</h1><p>Modern assets in. Retro sprites out.</p><button class="primary" id="forge-start">Enter workshop</button></section><nav class="forge-rail forge-only" id="forge-rail" aria-label="Conversion stations"></nav>
     <div class="intro">
       <h1>Sprite workshop</h1>
       <p>Bake 3D models or extract sprites from 2D game atlases.</p>
@@ -197,7 +229,7 @@
         </details>
         <div class="actions"><button class="primary" id="bake" type="submit" disabled>Bake sprites <span aria-hidden="true">→</span></button></div>
       </form>
-      <section class="panel preview">
+      <section class="panel preview"><div class="forge-machine forge-only" id="forge-machine"><div class="forge-chamber" id="forge-title"></div><div class="forge-belt"></div><div class="forge-item" id="forge-item"></div></div>
         <section class="inspection" id="inspection" hidden aria-label="Source inspection">
           <div class="section-heading"><h2 id="source-title">Source preview</h2><button class="quiet" id="close-inspection" type="button">Close</button></div>
           <p class="hint" id="scene-preview-status" role="status"></p>
@@ -247,6 +279,37 @@
         </div>
       </section>
     </div>
-  </main>
-</body>
+  <div class="forge-nav forge-only" id="forge-nav"><button id="forge-menu-button">Entrance</button><button id="forge-back">Back</button><span class="forge-note" id="forge-note" role="status"></span><button id="forge-next">Next</button></div></main>
+<script>window.addEventListener('DOMContentLoaded',()=>{
+(()=>{'use strict';
+const q=id=>document.getElementById(id), form=q('bake-form'), sections=[...form.querySelectorAll(':scope > .section')], steps=['Intake','Analysis','Reduction','Rasterization','Palette Forge','Calibration','Output'], descriptions=['Receive files and dependencies.','Inspect source geometry, images and camera.','Set framing and scale. Mesh decimation is not implemented; bypass geometry reduction.','Choose sprite dimensions, directions and animation.','Set colors, brightness and dithering. Settings are applied during the final bake.','Configure outlines and comparison, then bake and inspect actual sprites.','Download the finished output.'], machines=['RECEIVING DOCK','BLUEPRINT SCANNER','POLYGON FORGE','PIXEL PRESS','CHROMATIC REFINERY','CALIBRATION BENCH','DISPATCH DOCK'];
+let step=0,furthest=0,busy=false,started=false,wasReady=false;
+const rail=q('forge-rail'),machine=q('forge-machine'),item=q('forge-item'),next=q('forge-next'),back=q('forge-back'),note=q('forge-note'), menu=q('forge-menu');
+const motion=q('motion-settings'),pixel=sections[3],toggles=pixel.querySelector('.toggles');
+const originalNodes=[...pixel.children], exportNodes=[...motion.children];
+function hide(el,v){if(el)el.toggleAttribute('data-forge-hidden',v)}
+function enabled(){return document.body.classList.contains('forge')}
+function ready(){return !q('bake').disabled}
+function output(){return !q('export').disabled}
+function picture(){item.replaceChildren();if(!ready()&&!output()){item.textContent='';return}const sprite=q('sprite'),source=q('source-canvas');if(step>=5&&output()&&sprite.src&&!sprite.hidden){const img=new Image();img.src=sprite.src;img.alt='Converted asset';item.append(img)}else if(!q('inspection').hidden&&source.width){const c=document.createElement('canvas');c.width=60;c.height=60;const ctx=c.getContext('2d');ctx.drawImage(source,0,0,60,60);item.append(c)}else{item.textContent='◇';item.setAttribute('aria-label','Source asset placeholder')}}
+function render(){if(!enabled())return;hide(menu,started);hide(document.querySelector('.workspace'),!started);hide(rail,!started);hide(q('forge-nav'),!started);hide(document.querySelector('.intro'),!started||step!==0);hide(q('game-library'),!started||step!==0);hide(q('installer-panel'),!started||step!==0);
+sections.forEach((s,i)=>hide(s,!([ [0],[2],[2],[1,4],[3],[3],[4,5] ][step].includes(i))));
+originalNodes.forEach(n=>hide(n,step===4?n===toggles:step===5?n!==toggles:false));
+if(step===4){hide(toggles,false);hide(q('outline').closest('label'),true);hide(q('compare').closest('label'),true);hide(q('dither').closest('label'),false)}
+else {hide(q('outline').closest('label'),false);hide(q('compare').closest('label'),false);hide(q('dither').closest('label'),step===5)}
+exportNodes.forEach((n,i)=>hide(n,step===3?i>=3:step===6?i===1||i===2:false));
+for(const s of sections)if(s.tagName==='DETAILS'&&!s.hasAttribute('data-forge-hidden'))s.open=true;
+hide(form.querySelector('.actions'),step!==5);hide(q('inspection'),step>=4);hide(document.querySelector('.preview-header'),step<5);hide(q('canvas'),step<5);hide(q('frames'),step<5);
+q('forge-title').textContent=machines[step];note.textContent=descriptions[step];back.disabled=busy||step===0;next.disabled=busy||(step===0&&!ready())||(step===5&&!output());next.textContent=['Validate & advance','Analyze & advance','Continue (bypass)','Set raster options','Set palette','Confirm finish','Export ZIP'][step];
+rail.replaceChildren(...steps.map((s,i)=>{const b=document.createElement('button');b.type='button';b.textContent=(i<step?'✓ ':i+1+'. ')+s;b.disabled=busy||i>furthest;if(i===step)b.setAttribute('aria-current','step');b.onclick=()=>{step=i;render()};return b}));picture()}
+function advance(){if(busy)return;if(step===6){q('export').click();return}if(step===1&&!q('inspect').disabled)q('inspect').click();busy=true;render();machine.classList.add('running');setTimeout(()=>{machine.classList.remove('running');step++;furthest=Math.max(step,furthest);busy=false;render();if(step===1&&!q('inspect').disabled)q('inspect').click()},matchMedia('(prefers-reduced-motion: reduce)').matches?0:850)}
+next.onclick=advance;back.onclick=()=>{if(!busy&&step){step--;render()}};
+q('forge-start').onclick=()=>{started=true;render()};q('forge-menu-button').onclick=()=>{started=false;render()};
+const theme=q('theme');function sync(){const on=theme.value==='forge';document.body.classList.toggle('forge',on);if(on)render();else document.querySelectorAll('[data-forge-hidden]').forEach(e=>e.removeAttribute('data-forge-hidden'))}
+theme.addEventListener('change',()=>{if(theme.value==='forge')localStorage.setItem('demakeit-forge','1');else localStorage.removeItem('demakeit-forge');sync()});
+if(localStorage.getItem('demakeit-forge')==='1')theme.value='forge';sync();
+const observer=new MutationObserver(()=>{if(!enabled())return;const now=ready();if(now&&!wasReady){picture();item.classList.remove('arrival');void item.offsetWidth;item.classList.add('arrival')}wasReady=now;next.disabled=busy||(step===0&&!now)||(step===5&&!output());if(step>=5)picture()});
+for(const e of [q('bake'),q('export'),q('sprite'),q('inspection')])observer.observe(e,{attributes:true,attributeFilter:['disabled','src','hidden']});
+})();
+});</script></body>
 </html>
