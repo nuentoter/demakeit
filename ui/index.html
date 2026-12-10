@@ -283,14 +283,14 @@ body.forge [data-forge-hidden]{display:none!important}
 <script>window.addEventListener('DOMContentLoaded',()=>{
 (()=>{'use strict';
 const q=id=>document.getElementById(id), form=q('bake-form'), sections=[...form.querySelectorAll(':scope > .section')], steps=['Intake','Analysis','Reduction','Rasterization','Palette Forge','Calibration','Output'], descriptions=['Receive files and dependencies.','Inspect source geometry, images and camera.','Set framing and scale. Mesh decimation is not implemented; bypass geometry reduction.','Choose sprite dimensions, directions and animation.','Set colors, brightness and dithering. Settings are applied during the final bake.','Configure outlines and comparison, then bake and inspect actual sprites.','Download the finished output.'], machines=['RECEIVING DOCK','BLUEPRINT SCANNER','POLYGON FORGE','PIXEL PRESS','CHROMATIC REFINERY','CALIBRATION BENCH','DISPATCH DOCK'];
-let step=0,furthest=0,busy=false,started=false,wasReady=false;
+let step=0,furthest=0,busy=false,started=false,wasReady=false,dirty=true;
 const rail=q('forge-rail'),machine=q('forge-machine'),item=q('forge-item'),next=q('forge-next'),back=q('forge-back'),note=q('forge-note'), menu=q('forge-menu');
 const motion=q('motion-settings'),pixel=sections[3],toggles=pixel.querySelector('.toggles');
 const originalNodes=[...pixel.children], exportNodes=[...motion.children];
 function hide(el,v){if(el)el.toggleAttribute('data-forge-hidden',v)}
 function enabled(){return document.body.classList.contains('forge')}
 function ready(){return !q('bake').disabled}
-function output(){return !q('export').disabled}
+function output(){return !dirty&&!q('export').disabled}
 function picture(){item.replaceChildren();if(!ready()&&!output()){item.textContent='';return}const sprite=q('sprite'),source=q('source-canvas');if(step>=5&&output()&&sprite.src&&!sprite.hidden){const img=new Image();img.src=sprite.src;img.alt='Converted asset';item.append(img)}else if(!q('inspection').hidden&&source.width){const c=document.createElement('canvas');c.width=60;c.height=60;const ctx=c.getContext('2d');ctx.drawImage(source,0,0,60,60);item.append(c)}else{item.textContent='◇';item.setAttribute('aria-label','Source asset placeholder')}}
 function render(){if(!enabled())return;hide(menu,started);hide(document.querySelector('.workspace'),!started);hide(rail,!started);hide(q('forge-nav'),!started);hide(document.querySelector('.intro'),!started||step!==0);hide(q('game-library'),!started||step!==0);hide(q('installer-panel'),!started||step!==0);
 sections.forEach((s,i)=>hide(s,!([ [0],[2],[2],[1,4],[3],[3],[4,5] ][step].includes(i))));
@@ -299,16 +299,17 @@ if(step===4){hide(toggles,false);hide(q('outline').closest('label'),true);hide(q
 else {hide(q('outline').closest('label'),false);hide(q('compare').closest('label'),false);hide(q('dither').closest('label'),step===5)}
 exportNodes.forEach((n,i)=>hide(n,step===3?i>=3:step===6?i===1||i===2:false));
 for(const s of sections)if(s.tagName==='DETAILS'&&!s.hasAttribute('data-forge-hidden'))s.open=true;
-hide(form.querySelector('.actions'),step!==5);hide(q('inspection'),step>=4);hide(document.querySelector('.preview-header'),step<5);hide(q('canvas'),step<5);hide(q('frames'),step<5);
-q('forge-title').textContent=machines[step];note.textContent=descriptions[step];back.disabled=busy||step===0;next.disabled=busy||(step===0&&!ready())||(step===5&&!output());next.textContent=['Validate & advance','Analyze & advance','Continue (bypass)','Set raster options','Set palette','Confirm finish','Export ZIP'][step];
+hide(form.querySelector('.actions'),step!==5);hide(q('download'),step!==6);hide(q('export'),step!==6);hide(q('inspection'),step>=4);hide(document.querySelector('.preview-header'),step<5);hide(q('canvas'),step<5);hide(q('frames'),step<5);
+q('forge-title').textContent=machines[step];note.textContent=descriptions[step];back.disabled=busy||step===0;next.disabled=busy||(step===0&&!ready())||(step>=5&&!output());next.textContent=['Validate & advance','Analyze & advance','Continue (bypass)','Set raster options','Set palette','Confirm finish','Export ZIP'][step];
 rail.replaceChildren(...steps.map((s,i)=>{const b=document.createElement('button');b.type='button';b.textContent=(i<step?'✓ ':i+1+'. ')+s;b.disabled=busy||i>furthest;if(i===step)b.setAttribute('aria-current','step');b.onclick=()=>{step=i;render()};return b}));picture()}
-function advance(){if(busy)return;if(step===6){q('export').click();return}if(step===1&&!q('inspect').disabled)q('inspect').click();busy=true;render();machine.classList.add('running');setTimeout(()=>{machine.classList.remove('running');step++;furthest=Math.max(step,furthest);busy=false;render();if(step===1&&!q('inspect').disabled)q('inspect').click()},matchMedia('(prefers-reduced-motion: reduce)').matches?0:850)}
+function advance(){if(busy)return;if(step===6){q('export').click();return}busy=true;render();machine.classList.add('running');setTimeout(()=>{machine.classList.remove('running');step++;furthest=Math.max(step,furthest);busy=false;render();if(step===1&&!q('inspect').disabled)q('inspect').click()},matchMedia('(prefers-reduced-motion: reduce)').matches?0:850)}
 next.onclick=advance;back.onclick=()=>{if(!busy&&step){step--;render()}};
 q('forge-start').onclick=()=>{started=true;render()};q('forge-menu-button').onclick=()=>{started=false;render()};
+form.addEventListener('change',()=>{dirty=true;furthest=Math.min(furthest,5);if(enabled())render()});
 const theme=q('theme');function sync(){const on=theme.value==='forge';document.body.classList.toggle('forge',on);if(on)render();else document.querySelectorAll('[data-forge-hidden]').forEach(e=>e.removeAttribute('data-forge-hidden'))}
-theme.addEventListener('change',()=>{if(theme.value==='forge')localStorage.setItem('demakeit-forge','1');else localStorage.removeItem('demakeit-forge');sync()});
-if(localStorage.getItem('demakeit-forge')==='1')theme.value='forge';sync();
-const observer=new MutationObserver(()=>{if(!enabled())return;const now=ready();if(now&&!wasReady){picture();item.classList.remove('arrival');void item.offsetWidth;item.classList.add('arrival')}wasReady=now;next.disabled=busy||(step===0&&!now)||(step===5&&!output());if(step>=5)picture()});
+theme.addEventListener('change',()=>{sync()});
+sync();
+const observer=new MutationObserver(records=>{if(records.some(r=>r.target===q('sprite')&&r.attributeName==='src')&&!q('export').disabled)dirty=false;if(records.some(r=>r.target===q('export')&&!q('export').disabled)&&!q('sprite').hidden)dirty=false;if(!enabled())return;const now=ready();if(now&&!wasReady){picture();item.classList.remove('arrival');void item.offsetWidth;item.classList.add('arrival')}wasReady=now;next.disabled=busy||(step===0&&!now)||(step===5&&!output());if(step>=5||!q('inspection').hidden)picture()});
 for(const e of [q('bake'),q('export'),q('sprite'),q('inspection')])observer.observe(e,{attributes:true,attributeFilter:['disabled','src','hidden']});
 })();
 });</script></body>
